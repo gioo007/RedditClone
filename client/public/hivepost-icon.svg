@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="honeyGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFC933" />
+      <stop offset="55%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M28.5 4.2a7 7 0 0 1 7 0l18.2 10.5a7 7 0 0 1 3.5 6.06v21a7 7 0 0 1-3.5 6.06L35.5 58.3a7 7 0 0 1-7 0L10.3 47.82a7 7 0 0 1-3.5-6.06v-21a7 7 0 0 1 3.5-6.06L28.5 4.2Z"
+    fill="url(#honeyGrad)"
+  />
+  <path
+    d="M30.2 14.4a3.6 3.6 0 0 1 3.6 0l10.6 6.12a3.6 3.6 0 0 1 1.8 3.12v12.24a3.6 3.6 0 0 1-1.8 3.12L33.8 45.12a3.6 3.6 0 0 1-3.6 0L19.6 39a3.6 3.6 0 0 1-1.8-3.12V23.64a3.6 3.6 0 0 1 1.8-3.12l10.6-6.12Z"
+    fill="#1F170E"
+  />
+  <path
+    d="M26 24h3.4v6.2h5.2V24H38v16h-3.4v-6.6h-5.2V40H26V24Z"
+    fill="#FFC933"
+  />
+</svg>

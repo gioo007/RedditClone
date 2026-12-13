@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { HiveLogoMark } from '../components/Icons.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import './auth.css';
 
-const SUCCESS_DISPLAY_MS = 1500;
-const SUCCESS_DELAY_MS = 850;
+const SUCCESS_DISPLAY_MS = 1400;
+const SUCCESS_DELAY_MS = 650;
 
 function delay(milliseconds) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
@@ -20,9 +21,9 @@ function createSuccessTone() {
       const oscillator = context.createOscillator();
       const gain = context.createGain();
       oscillator.type = 'sine';
-      oscillator.frequency.setValueAtTime(988, start);
+      oscillator.frequency.setValueAtTime(880, start);
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.1, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.08, start + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
       oscillator.connect(gain);
       gain.connect(context.destination);
@@ -299,7 +300,7 @@ export default function AuthPage({ mode }) {
       try {
         successTone.current?.();
       } catch {
-        // Audio is decorative; it must not change the result of a successful auth request.
+        // Audio is decorative; never fail auth over audio context issues.
       }
       await delay(SUCCESS_DISPLAY_MS);
       navigate('/', { replace: true });
@@ -307,7 +308,7 @@ export default function AuthPage({ mode }) {
       try {
         successTone.current?.close?.();
       } catch {
-        // Audio cleanup is best-effort and must not hide the authentication error.
+        // Ignore audio cleanup errors
       }
       const serverFieldErrors = getErrorFields(error);
       setFieldErrors(serverFieldErrors);
@@ -322,20 +323,21 @@ export default function AuthPage({ mode }) {
   }
 
   return (
-    <main className="auth-page" ref={pageRef}>
+    <main className="auth-page honeycomb-subtle" ref={pageRef}>
       <section className="auth-card" ref={cardRef} aria-labelledby="auth-title">
-        <Link aria-label="Reddit Clone home" className="auth-brand" to="/">
-          <span className="auth-brand-mark">r/</span>
-          <span>reddit</span>
+        <Link aria-label="HivePost home" className="auth-brand" to="/">
+          <HiveLogoMark className="auth-brand-logo" />
+          <span>
+            Hive<span className="auth-brand-accent">Post</span>
+          </span>
         </Link>
 
         <div className="auth-heading">
-          <p className="auth-eyebrow">{isSignup ? 'JOIN THE COMMUNITY' : 'WELCOME BACK'}</p>
-          <h1 id="auth-title">{isSignup ? 'Create your account' : 'Sign in'}</h1>
+          <h1 id="auth-title">{isSignup ? 'Join HivePost' : 'Sign in to HivePost'}</h1>
           <p>
             {isSignup
-              ? 'Find your people and join the conversation.'
-              : 'Your communities are waiting for you.'}
+              ? 'Claim your handle, join your favorite hives, and share ideas.'
+              : 'Your hives, saved threads, and conversations are waiting.'}
           </p>
         </div>
 
@@ -450,10 +452,10 @@ export default function AuthPage({ mode }) {
                 <span className="auth-checkmark">
                   <SuccessMark />
                 </span>
-                <span>{isSignup ? 'Account created' : 'Signed in'}</span>
+                <span>{isSignup ? 'Welcome to the hive' : 'Signed in'}</span>
               </>
             ) : isSignup ? (
-              'Sign Up'
+              'Create Account'
             ) : (
               'Sign In'
             )}
@@ -461,8 +463,8 @@ export default function AuthPage({ mode }) {
         </form>
 
         <p className="auth-switch">
-          {isSignup ? 'Already have an account?' : "Don't have an account?"}{' '}
-          <Link to={isSignup ? '/login' : '/signup'}>{isSignup ? 'Sign In' : 'Sign Up'}</Link>
+          {isSignup ? 'Already in the hive?' : 'New to HivePost?'}{' '}
+          <Link to={isSignup ? '/login' : '/signup'}>{isSignup ? 'Sign In' : 'Join Now'}</Link>
         </p>
 
         <div className="auth-providers">
@@ -514,7 +516,7 @@ export default function AuthPage({ mode }) {
         </div>
 
         <p className="auth-legal">
-          By continuing, you agree to keep this community welcoming and respectful.
+          By continuing, you agree to keep HivePost welcoming, constructive, and respectful.
         </p>
       </section>
     </main>
