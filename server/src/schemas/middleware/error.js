@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { ZodError } from 'zod';
-import { ApiError } from '../utils/ApiError.js';
-import { env } from '../config/env.js';
+import { ApiError } from '../../utils/ApiError.js';
+import { env } from '../../config/env.js';
 import { formatZodIssues } from './validate.js';
 
 export function notFoundHandler(req, _res, next) {
@@ -71,7 +71,7 @@ export function errorHandler(err, _req, res, _next) {
   }
 
   if (env.nodeEnv !== 'test') {
-    console.error('[error]', err);
+    console.error('[error]', err?.name || 'Error', err?.code || 'UNKNOWN');
   }
 
   return res.status(500).json({

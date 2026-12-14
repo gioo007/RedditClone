@@ -1,227 +1,300 @@
-import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import api from '../api/index.js';
-import { useAuth } from '../context/AuthContext.jsx';
-import EditProfileModal from '../components/EditProfileModal.jsx';
-import ProfileCommentCard from '../components/ProfileCommentCard.jsx';
-import ProfilePostCard from '../components/ProfilePostCard.jsx';
-import ProfileSidebar from '../components/ProfileSidebar.jsx';
-
-const TABS = [
-  { key: 'overview', label: 'Overview' },
-  { key: 'posts', label: 'Posts' },
-  { key: 'comments', label: 'Comments' },
-];
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { socialService } from '../api/socialService.js';
+import HexAvatar from '../components/HexAvatar.jsx';
+import { CommentIcon, SettingsIcon } from '../components/Icons.jsx';
+import PostCard from '../components/PostCard.jsx';
+import { useHive } from '../context/HiveContext.jsx';
+import { usePreferences } from '../context/PreferencesContext.jsx';
+import { formatCompact, formatJoinDate, formatTimeAgo } from '../utils/formatters.js';
 
 export default function ProfilePage() {
   const { username } = useParams();
-  const { user, token, setUser } = useAuth();
+  const { activeUser, posts, savedPostIds } = useHive();
+  const { prefs } = usePreferences();
 
-  const [profile, setProfile] = useState(null);
-  const [profileState, setProfileState] = useState('loading');
-  const [tab, setTab] = useState('overview');
-  const [sort, setSort] = useState('new');
-  const [items, setItems] = useState([]);
-  const [cursor, setCursor] = useState(null);
-  const [hasMore, setHasMore] = useState(false);
-  const [listLoading, setListLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const targetUsername = username || activeUser?.username || 'alice_dev';
+  const isOwnProfile = activeUser?.username?.toLowerCase() === targetUsername.toLowerCase();
 
-  useEffect(() => {
-    if (token && !user) {
-      api.auth
-        .me()
-        .then((res) => setUser(res.data))
-        .catch(() => {});
-    }
-  }, [token, user, setUser]);
-
-  const isOwn = Boolean(user && profile && user.username === profile.username);
+  const [profile, setProfile] = useState(isOwnProfile ? activeUser : null);
+  const [userComments, setUserComments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState('posts');
 
   useEffect(() => {
     let cancelled = false;
-    setProfileState('loading');
-    api.users
-      .getProfile(username)
-      .then((res) => {
+    setLoading(true);
+
+    Promise.all([
+      isOwnProfile
+        ? Promise.resolve({ data: activeUser })
+        : socialService.getUserProfile(targetUsername).catch(() => null),
+      socialService.getUserComments(targetUsername).catch(() => ({ data: [] })),
+    ])
+      .then(([profileRes, commentsRes]) => {
         if (cancelled) return;
-        setProfile(res.data);
-        setProfileState('ok');
+        setProfile(isOwnProfile ? activeUser : profileRes?.data || null);
+        setUserComments(commentsRes?.data || []);
       })
-      .catch((err) => {
-        if (cancelled) return;
-        setProfileState(err.statusCode === 404 ? 'notfound' : 'error');
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
+
     return () => {
       cancelled = true;
     };
-  }, [username]);
+  }, [targetUsername, isOwnProfile, activeUser]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setListLoading(true);
-    setItems([]);
-    setCursor(null);
-    setHasMore(false);
+  const userPosts = useMemo(
+    () => posts.filter((p) => p.author?.username?.toLowerCase() === targetUsername.toLowerCase()),
+    [posts, targetUsername]
+  );
 
-    async function load() {
-      try {
-        if (tab === 'posts') {
-          const res = await api.users.listPosts(username, { sort, limit: 10 });
-          if (cancelled) return;
-          setItems(res.data.map((data) => ({ type: 'post', data })));
-          setCursor(res.pagination?.nextCursor || null);
-          setHasMore(Boolean(res.pagination?.hasMore));
-        } else if (tab === 'comments') {
-          const res = await api.users.listComments(username, { limit: 10 });
-          if (cancelled) return;
-          setItems(res.data.map((data) => ({ type: 'comment', data })));
-          setCursor(res.pagination?.nextCursor || null);
-          setHasMore(Boolean(res.pagination?.hasMore));
-        } else {
-          const [p, c] = await Promise.all([
-            api.users.listPosts(username, { sort: 'new', limit: 10 }),
-            api.users.listComments(username, { limit: 10 }),
-          ]);
-          if (cancelled) return;
-          const merged = [
-            ...p.data.map((data) => ({ type: 'post', data })),
-            ...c.data.map((data) => ({ type: 'comment', data })),
-          ].sort((a, b) => new Date(b.data.createdAt) - new Date(a.data.createdAt));
-          setItems(merged);
-        }
-      } catch {
-        if (!cancelled) setItems([]);
-      } finally {
-        if (!cancelled) setListLoading(false);
-      }
-    }
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [username, tab, sort]);
+  const savedPosts = useMemo(() => {
+    const savedSet = new Set(savedPostIds);
+    return posts.filter((p) => savedSet.has(p._id));
+  }, [posts, savedPostIds]);
 
-  async function loadMore() {
-    if (!cursor || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const isPosts = tab === 'posts';
-      const res = isPosts
-        ? await api.users.listPosts(username, { sort, limit: 10, cursor })
-        : await api.users.listComments(username, { limit: 10, cursor });
-      const type = isPosts ? 'post' : 'comment';
-      setItems((prev) => [...prev, ...res.data.map((data) => ({ type, data }))]);
-      setCursor(res.pagination?.nextCursor || null);
-      setHasMore(Boolean(res.pagination?.hasMore));
-    } finally {
-      setLoadingMore(false);
-    }
-  }
+  const upvotedPosts = useMemo(() => posts.filter((p) => p.userVote === 1), [posts]);
 
-  if (profileState === 'loading') {
-    return <p className="mx-auto max-w-6xl px-4 py-10 text-sm text-reddit-muted">Loading...</p>;
-  }
-  if (profileState === 'notfound') {
+  if (loading && !profile) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-16 text-center">
-        <h1 className="text-xl font-bold text-reddit-ink">
-          Sorry, nobody on Reddit goes by that name.
-        </h1>
-        <p className="mt-2 text-sm text-reddit-muted">u/{username} doesn&apos;t exist.</p>
-      </div>
+      <main className="mx-auto max-w-4xl">
+        <div className="animate-pulse rounded-2xl border border-hive-border bg-hive-surface p-6">
+          <div className="h-28 rounded-xl bg-hive-recessed" />
+          <div className="mt-4 h-6 w-48 rounded bg-hive-recessed" />
+          <div className="mt-2 h-4 w-72 rounded bg-hive-recessed" />
+        </div>
+      </main>
     );
   }
-  if (profileState === 'error') {
+
+  if (!profile) {
     return (
-      <p className="mx-auto max-w-6xl px-4 py-10 text-sm text-red-600">
-        Something went wrong loading this profile.
-      </p>
+      <main className="mx-auto max-w-3xl">
+        <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center shadow-hive">
+          <h1 className="text-lg font-extrabold text-hive-ink">
+            Member u/{targetUsername} not found
+          </h1>
+          <p className="mt-1 text-sm text-hive-muted">
+            Double-check the handle or search HivePost for other members.
+          </p>
+          <Link
+            to="/"
+            className="mt-4 inline-block rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] dark:text-[#1F170E]"
+          >
+            Return to Feed
+          </Link>
+        </div>
+      </main>
     );
   }
+
+  const postNectar = profile.karma?.post || 0;
+  const commentNectar = profile.karma?.comment || 0;
+  const showNectar = !isOwnProfile || prefs.privacy.showNectarOnProfile;
+
+  const tabs = [
+    { id: 'posts', label: `Posts (${userPosts.length})` },
+    { id: 'comments', label: `Comments (${userComments.length})` },
+    ...(isOwnProfile
+      ? [
+          { id: 'saved', label: `Saved (${savedPosts.length})` },
+          { id: 'upvoted', label: `Upvoted (${upvotedPosts.length})` },
+        ]
+      : []),
+  ];
 
   return (
-    <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-3">
-      <section className="space-y-3 lg:col-span-2">
-        <div className="flex items-center gap-1 rounded border border-reddit-border bg-reddit-surface px-2">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setTab(t.key)}
-              className={`border-b-2 px-3 py-2.5 text-sm font-bold transition ${
-                tab === t.key
-                  ? 'border-reddit-blue text-reddit-blue'
-                  : 'border-transparent text-reddit-muted hover:text-reddit-ink'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+    <main className="mx-auto max-w-4xl space-y-5">
+      {/* Profile Header Card */}
+      <section className="overflow-hidden rounded-2xl border border-hive-border bg-hive-surface shadow-hive">
+        <div
+          className="honeycomb-bg h-32 bg-gradient-to-r from-[#FFC933]/40 via-[#F59E0B]/30 to-[#E07A00]/25 bg-cover bg-center sm:h-40"
+          style={profile.bannerUrl ? { backgroundImage: `url(${profile.bannerUrl})` } : undefined}
+        />
 
-        {tab === 'posts' && (
-          <div className="flex gap-2 rounded border border-reddit-border bg-reddit-surface p-2">
-            {['new', 'top'].map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setSort(s)}
-                className={`rounded-full px-3 py-1 text-sm font-bold capitalize ${
-                  sort === s ? 'bg-zinc-200 text-reddit-ink' : 'text-reddit-muted hover:bg-zinc-100'
-                }`}
+        <div className="px-5 pb-5 sm:px-6">
+          <div className="-mt-10 flex flex-wrap items-end justify-between gap-4">
+            <div className="flex items-end gap-4">
+              <div className="rounded-2xl bg-hive-surface p-1.5 shadow-hive">
+                <HexAvatar
+                  name={profile.displayName || profile.username}
+                  src={profile.avatarUrl}
+                  size="xl"
+                />
+              </div>
+              <div className="pb-1">
+                <h1 className="text-xl font-extrabold tracking-tight text-hive-ink sm:text-2xl">
+                  {profile.displayName || profile.username}
+                </h1>
+                <p className="text-xs font-semibold text-hive-muted">
+                  u/{profile.username} · Member since {formatJoinDate(profile.createdAt)}
+                </p>
+              </div>
+            </div>
+
+            {isOwnProfile && (
+              <Link
+                to="/settings?tab=profile"
+                className="inline-flex items-center gap-1.5 rounded-full border border-hive-border bg-hive-surface px-4 py-2 text-xs font-bold text-hive-ink transition hover:border-hive-honey hover:text-hive-honey"
               >
-                {s}
-              </button>
-            ))}
+                <SettingsIcon className="h-3.5 w-3.5" />
+                <span>Edit Profile</span>
+              </Link>
+            )}
           </div>
-        )}
 
-        {listLoading && <p className="py-6 text-center text-sm text-reddit-muted">Loading...</p>}
-
-        {!listLoading && items.length === 0 && (
-          <div className="rounded border border-reddit-border bg-reddit-surface p-10 text-center">
-            <p className="text-sm font-semibold text-reddit-ink">
-              u/{profile.username} hasn&apos;t {tab === 'comments' ? 'commented' : 'posted'} yet
+          {profile.bio && (
+            <p className="mt-4 max-w-[68ch] text-sm leading-relaxed text-hive-secondary">
+              {profile.bio}
             </p>
-          </div>
-        )}
-
-        {!listLoading &&
-          items.map((item) =>
-            item.type === 'post' ? (
-              <ProfilePostCard key={`p-${item.data._id}`} post={item.data} />
-            ) : (
-              <ProfileCommentCard key={`c-${item.data._id}`} comment={item.data} />
-            )
           )}
 
-        {hasMore && tab !== 'overview' && (
-          <button
-            type="button"
-            onClick={loadMore}
-            disabled={loadingMore}
-            className="w-full rounded-full border border-reddit-blue py-2 text-sm font-bold text-reddit-blue hover:bg-blue-50 disabled:opacity-60"
-          >
-            {loadingMore ? 'Loading...' : 'Load more'}
-          </button>
-        )}
+          {/* Profile Stats */}
+          <div className="mt-5 flex flex-wrap gap-6 border-t border-hive-border pt-4">
+            {showNectar && (
+              <>
+                <div>
+                  <p className="tabular-nums text-base font-extrabold text-hive-honey">
+                    {formatCompact(postNectar + commentNectar)}
+                  </p>
+                  <p className="text-xs text-hive-muted">Total Nectar</p>
+                </div>
+                <div>
+                  <p className="tabular-nums text-base font-extrabold text-hive-ink">
+                    {formatCompact(postNectar)}
+                  </p>
+                  <p className="text-xs text-hive-muted">Post Nectar</p>
+                </div>
+                <div>
+                  <p className="tabular-nums text-base font-extrabold text-hive-ink">
+                    {formatCompact(commentNectar)}
+                  </p>
+                  <p className="text-xs text-hive-muted">Comment Nectar</p>
+                </div>
+              </>
+            )}
+            <div>
+              <p className="tabular-nums text-base font-extrabold text-hive-ink">
+                {userPosts.length}
+              </p>
+              <p className="text-xs text-hive-muted">Posts</p>
+            </div>
+            <div>
+              <p className="tabular-nums text-base font-extrabold text-hive-ink">
+                {userComments.length}
+              </p>
+              <p className="text-xs text-hive-muted">Comments</p>
+            </div>
+          </div>
+        </div>
       </section>
 
-      <aside>
-        <ProfileSidebar profile={profile} isOwn={isOwn} onEdit={() => setEditing(true)} />
-      </aside>
+      {/* Activity Tabs */}
+      <div
+        className="flex flex-wrap gap-1 rounded-2xl border border-hive-border bg-hive-surface p-1.5"
+        role="tablist"
+      >
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              tab === item.id
+                ? 'bg-hive-nectar text-hive-honey'
+                : 'text-hive-muted hover:bg-hive-recessed hover:text-hive-ink'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
-      {editing && (
-        <EditProfileModal
-          profile={profile}
-          onClose={() => setEditing(false)}
-          onSaved={(updated) => {
-            setProfile((p) => ({ ...p, ...updated }));
-            setEditing(false);
-          }}
-        />
+      {/* Tab Content */}
+      {tab === 'posts' && (
+        <div className="space-y-3">
+          {userPosts.length === 0 ? (
+            <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
+              <p className="text-sm font-bold text-hive-ink">No posts published yet</p>
+              {isOwnProfile && (
+                <Link
+                  to="/submit"
+                  className="mt-4 inline-block rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] dark:text-[#1F170E]"
+                >
+                  Create Your First Post
+                </Link>
+              )}
+            </div>
+          ) : (
+            userPosts.map((post) => <PostCard key={post._id} post={post} />)
+          )}
+        </div>
+      )}
+
+      {tab === 'comments' && (
+        <div className="space-y-3">
+          {userComments.length === 0 ? (
+            <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
+              <p className="text-sm font-bold text-hive-ink">No comments yet</p>
+            </div>
+          ) : (
+            userComments.map((comment) => (
+              <Link
+                key={comment._id}
+                to={`/post/${comment.post}`}
+                className="block rounded-2xl border border-hive-border bg-hive-surface p-4 shadow-hive transition hover:border-hive-borderStrong"
+              >
+                <div className="flex items-center gap-2 text-xs text-hive-muted">
+                  <CommentIcon className="h-3.5 w-3.5 text-hive-honey" />
+                  <span className="font-bold text-hive-ink">
+                    h/{comment.communityName || 'hive'}
+                  </span>
+                  <span>·</span>
+                  <span className="truncate">{comment.postTitle || 'Thread'}</span>
+                  <span>·</span>
+                  <time>{formatTimeAgo(comment.createdAt)}</time>
+                </div>
+                <p className="mt-2 text-sm leading-relaxed text-hive-secondary">
+                  {comment.content}
+                </p>
+                <p className="mt-2 tabular-nums text-xs font-bold text-hive-honey">
+                  {comment.score} nectar
+                </p>
+              </Link>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'saved' && isOwnProfile && (
+        <div className="space-y-3">
+          {savedPosts.length === 0 ? (
+            <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
+              <p className="text-sm font-bold text-hive-ink">No saved posts yet</p>
+              <p className="mt-1 text-xs text-hive-muted">
+                Bookmark threads from your feed to find them here.
+              </p>
+            </div>
+          ) : (
+            savedPosts.map((post) => <PostCard key={post._id} post={post} />)
+          )}
+        </div>
+      )}
+
+      {tab === 'upvoted' && isOwnProfile && (
+        <div className="space-y-3">
+          {upvotedPosts.length === 0 ? (
+            <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
+              <p className="text-sm font-bold text-hive-ink">No upvoted posts yet</p>
+            </div>
+          ) : (
+            upvotedPosts.map((post) => <PostCard key={post._id} post={post} />)
+          )}
+        </div>
       )}
     </main>
   );
