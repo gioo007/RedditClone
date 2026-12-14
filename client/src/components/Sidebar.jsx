@@ -1,0 +1,164 @@
+import { Link, NavLink } from 'react-router-dom';
+import { useHive } from '../context/HiveContext.jsx';
+import HexAvatar from './HexAvatar.jsx';
+import {
+  BookmarkIcon,
+  CloseIcon,
+  CompassIcon,
+  FlameIcon,
+  HomeIcon,
+  PlusIcon,
+  SettingsIcon,
+  UserIcon,
+} from './Icons.jsx';
+
+function SidebarLink({ to, icon, label, end = false, onClick }) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      onClick={onClick}
+      className={({ isActive }) =>
+        `flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition ${
+          isActive
+            ? 'bg-hive-nectar text-hive-honey'
+            : 'text-hive-secondary hover:bg-hive-recessed hover:text-hive-ink'
+        }`
+      }
+    >
+      {icon}
+      <span className="truncate">{label}</span>
+    </NavLink>
+  );
+}
+
+export default function Sidebar({ mobileOpen, onCloseMobile }) {
+  const { communities, activeUser } = useHive();
+  const joinedHives = communities.filter((c) => c.isMember);
+
+  const navContent = (
+    <nav aria-label="Primary navigation" className="flex h-full flex-col gap-5 px-3 py-4">
+      <div className="space-y-1">
+        <SidebarLink
+          to="/"
+          end
+          icon={<HomeIcon className="h-[18px] w-[18px] shrink-0" />}
+          label="Home Feed"
+          onClick={onCloseMobile}
+        />
+        <SidebarLink
+          to="/popular"
+          icon={<FlameIcon className="h-[18px] w-[18px] shrink-0" />}
+          label="Buzzing"
+          onClick={onCloseMobile}
+        />
+        <SidebarLink
+          to="/explore"
+          icon={<CompassIcon className="h-[18px] w-[18px] shrink-0" />}
+          label="Explore Hives"
+          onClick={onCloseMobile}
+        />
+        <SidebarLink
+          to="/saved"
+          icon={<BookmarkIcon className="h-[18px] w-[18px] shrink-0" />}
+          label="Saved Posts"
+          onClick={onCloseMobile}
+        />
+      </div>
+
+      <div className="border-t border-hive-border pt-4">
+        <div className="mb-2 flex items-center justify-between px-3">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-hive-muted">
+            My Hives
+          </span>
+          <Link
+            to="/explore?create=1"
+            onClick={onCloseMobile}
+            aria-label="Create a new hive"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-hive-muted transition hover:bg-hive-nectar hover:text-hive-honey"
+          >
+            <PlusIcon className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <div className="space-y-1">
+          {joinedHives.length === 0 ? (
+            <p className="px-3 py-1.5 text-xs text-hive-muted">
+              Join a hive in Explore to pin it here.
+            </p>
+          ) : (
+            joinedHives.map((hive) => (
+              <NavLink
+                key={hive._id}
+                to={`/h/${hive.name}`}
+                onClick={onCloseMobile}
+                className={({ isActive }) =>
+                  `flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-sm font-medium transition ${
+                    isActive
+                      ? 'bg-hive-nectar font-bold text-hive-honey'
+                      : 'text-hive-secondary hover:bg-hive-recessed hover:text-hive-ink'
+                  }`
+                }
+              >
+                <HexAvatar name={hive.name} size="xs" accent={hive.accentColor} />
+                <span className="truncate">h/{hive.name}</span>
+              </NavLink>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div className="mt-auto border-t border-hive-border pt-4 space-y-1">
+        <SidebarLink
+          to={`/u/${activeUser?.username || 'alice_dev'}`}
+          icon={<UserIcon className="h-[18px] w-[18px] shrink-0" />}
+          label="Profile"
+          onClick={onCloseMobile}
+        />
+        <SidebarLink
+          to="/settings"
+          icon={<SettingsIcon className="h-[18px] w-[18px] shrink-0" />}
+          label="Settings"
+          onClick={onCloseMobile}
+        />
+      </div>
+    </nav>
+  );
+
+  return (
+    <>
+      {/* Desktop persistent rail */}
+      <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 overflow-y-auto border-r border-hive-border bg-hive-surface/75 lg:block">
+        {navContent}
+      </aside>
+
+      {/* Mobile drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            onClick={onCloseMobile}
+            className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
+          />
+          <aside className="relative z-10 flex h-full w-72 max-w-[82vw] flex-col border-r border-hive-border bg-hive-surface shadow-hivePop">
+            <div className="flex h-14 items-center justify-between border-b border-hive-border px-4">
+              <span className="text-base font-extrabold tracking-tight text-hive-ink">
+                Hive<span className="text-hive-honey">Post</span>
+              </span>
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                aria-label="Close menu"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-hive-muted hover:bg-hive-recessed hover:text-hive-ink"
+              >
+                <CloseIcon className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">{navContent}</div>
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}

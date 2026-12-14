@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { handleMockRequest, resetMockState } from '../src/api/mockAdapter.js';
 
-describe('Phase 0 Frontend Mock API Adapter', () => {
+describe('HivePost Frontend Mock API Adapter', () => {
   beforeEach(() => {
     resetMockState();
   });
@@ -52,5 +52,44 @@ describe('Phase 0 Frontend Mock API Adapter', () => {
 
     const second = await handleMockRequest(`/posts/${postId}/summary`, { method: 'POST' });
     assert.equal(second.data.cached, true);
+  });
+
+  it('POST /communities/:name/posts creates a post and POST /posts/:id/comments adds replies', async () => {
+    const created = await handleMockRequest('/communities/webdev/posts', {
+      method: 'POST',
+      body: {
+        title: 'Fresh Honeycomb Layout Tips',
+        type: 'text',
+        content: 'Sharing warm amber palette notes.',
+      },
+    });
+    assert.equal(created.success, true);
+    assert.equal(created.data.community.name, 'webdev');
+
+    const comment = await handleMockRequest(`/posts/${created.data._id}/comments`, {
+      method: 'POST',
+      body: { content: 'Looks super crisp!' },
+    });
+    assert.equal(comment.success, true);
+    assert.equal(comment.data.post, created.data._id);
+  });
+
+  it('GET /search returns matching hives, users, and posts', async () => {
+    const res = await handleMockRequest('/search?q=honey');
+    assert.equal(res.success, true);
+    assert.ok(Array.isArray(res.data.communities));
+    assert.ok(Array.isArray(res.data.users));
+    assert.ok(Array.isArray(res.data.posts));
+    assert.ok(res.data.posts.length >= 1);
+  });
+
+  it('PATCH /users/me updates current profile fields', async () => {
+    const res = await handleMockRequest('/users/me', {
+      method: 'PATCH',
+      body: { displayName: 'Alice Bee', bio: 'Keeper of honey-gold UIs' },
+    });
+    assert.equal(res.success, true);
+    assert.equal(res.data.displayName, 'Alice Bee');
+    assert.equal(res.data.bio, 'Keeper of honey-gold UIs');
   });
 });
