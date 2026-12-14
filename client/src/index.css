@@ -115,3 +115,9 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+@layer components {
+  .input {
+    @apply w-full rounded border border-reddit-border bg-zinc-50 px-3 py-2 text-sm text-reddit-ink outline-none focus:border-reddit-blue focus:bg-white;
+  }
+}
