@@ -72,7 +72,8 @@ npm run dev
   - `controllers/*.controller.js` — Parse `req`, call service(s), send standardized JSON response (`200`, `201`, etc.); pass errors to `next(err)`.
   - `services/*.service.js` — Pure business logic and Mongoose queries (no `req`/`res` objects).
   - `models/*.js` — Mongoose schemas, indexes, and model exports.
-  - `middleware/*.js` — Auth (`requireAuth`, `optionalAuth`), moderation (`requireModerator`), Zod request validation (`validate`), and error handling.
+  - `schemas/middleware/*.js` — Auth (`requireAuth`, `optionalAuth`), moderation (`requireModerator`), Zod request validation (`validate`), and error handling.
+  - `schemas/validators/*.js` — Endpoint-specific Zod validation schemas (e.g., `post.validator.js`).
   - `utils/*.js` — Shared stateless helpers (`ApiError.js`, `asyncHandler.js`, `pagination.js`).
 - **Frontend Layering (`client/src/`):**
   - `api/` — Centralized HTTP/mock client (`client.js`, `mockAdapter.js`). Components **never** hardcode `fetch('http://localhost:5000/...')`; always import methods from `src/api/`.
@@ -139,12 +140,12 @@ Standard error codes:
 - `AI_SERVICE_ERROR` (`502` / `503`)
 - `INTERNAL_ERROR` (`500`)
 
-### 4.1.1 Request Validation (`server/src/middleware/validate.js`)
+### 4.1.1 Request Validation (`server/src/schemas/middleware/validate.js`)
 
 Use the shared **Zod** `validate({ params, query, body })` middleware on routes in Phases 2 and 3. It coerces query parameters, strips unexpected body keys (preventing mass-assignment of fields like `karma` or `score`), and formats errors into `VALIDATION_ERROR` automatically:
 
 ```js
-import { validate, z, idParamSchema } from '../middleware/validate.js';
+import { validate, z, idParamSchema } from '../schemas/middleware/validate.js';
 
 const updatePostSchema = z.object({
   content: z.string().max(40000).optional(),
@@ -185,15 +186,17 @@ All feed, community post, user activity, and community browse endpoints use **cu
 
 To ensure Phases 1–4 start simultaneously without waiting on dependencies:
 
-1. **Auth Middleware Stub (`server/src/middleware/auth.js`):**
+1. **Auth Middleware Stub (`server/src/schemas/middleware/auth.js`):**
    - Until Member B merges real JWT verification, `requireAuth` and `optionalAuth` accept an `x-dev-user-id` header (24-char hex ObjectId) in development mode and populate `req.user = { _id, username }`.
    - Member B will replace the token parsing inside `auth.js` while keeping the exact exports (`requireAuth`, `optionalAuth`, `requireModerator`).
+1. **Authentication:**
+   - Auth routes issue short-lived JWT access tokens and HttpOnly refresh cookies. Development requests use the same JWT verification as production; `x-dev-user-id` is not accepted.
 2. **Voting Service Stand-In (`server/src/services/vote.service.js`):**
    - Exports `castVote({ userId, targetType, targetId, value })` and `getUserVotesMap({ userId, targetType, targetIds })` backed by an in-memory `Map` for Phase 0.
    - Member C calls this exact function signature in `posts` and `comments` controllers; Member A replaces the internals with the concurrency-safe MongoDB implementation.
 3. **Frontend Mock Switch (`client/src/api/`):**
    - Setting `VITE_USE_MOCKS=true` in `client/.env` routes all `api.*` calls through `mockAdapter.js` returning realistic shapes matching `docs/openapi.yaml`.
-   - Setting `VITE_USE_MOCKS=false` switches immediately to `VITE_API_URL` (`http://localhost:5000/api`).
+   - Setting `VITE_USE_MOCKS=false` uses `VITE_API_URL` (`/api` by default); Vite proxies `/api` to the local Express server.
 4. **Planned Frontend Split (Once Backend Tracks Finish):**
    - **Member D (Frontend Lead):** Global Reddit layout (navbar, left navigation drawer, right community sidebar), routing, design tokens, home/popular feeds, and search UI.
    - **Member B (after Phase 2):** Login/Signup modals or pages, User Profile view/edit, Community creation & Community header/join/moderator UI.

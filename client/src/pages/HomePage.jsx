@@ -1,85 +1,374 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { API_BASE_URL, USE_MOCKS } from '../api/index.js';
-import { MOCK_POSTS } from '../api/mockData.js';
+import HexAvatar from '../components/HexAvatar.jsx';
+import {
+  BeeIcon,
+  BookmarkIcon,
+  ClockIcon,
+  FlameIcon,
+  ImageIcon,
+  LinkIcon,
+  PlusIcon,
+  TrophyIcon,
+} from '../components/Icons.jsx';
+import PostCard from '../components/PostCard.jsx';
+import { useHive } from '../context/HiveContext.jsx';
+import { usePreferences } from '../context/PreferencesContext.jsx';
 import { useApiHealth } from '../hooks/useApiHealth.js';
+import { formatCompact } from '../utils/formatters.js';
 
-export default function HomePage() {
-  const { loading, health, error } = useApiHealth();
-  const samplePost = MOCK_POSTS[0];
+function FeedSkeleton() {
+  return (
+    <div className="space-y-3" aria-label="Loading posts">
+      {[1, 2, 3].map((item) => (
+        <div
+          key={item}
+          className="flex animate-pulse rounded-2xl border border-hive-border bg-hive-surface p-4"
+        >
+          <div className="mr-4 h-20 w-8 rounded-lg bg-hive-recessed" />
+          <div className="flex-1 space-y-2.5">
+            <div className="h-3 w-44 rounded bg-hive-recessed" />
+            <div className="h-5 w-3/4 rounded bg-hive-recessed" />
+            <div className="h-3.5 w-full rounded bg-hive-recessed" />
+            <div className="h-3.5 w-2/3 rounded bg-hive-recessed" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function HomePage({ mode = 'home' }) {
+  const { posts, communities, loading, savedPostIds, activeUser, toggleJoinCommunity } = useHive();
+  const { prefs, updatePrefs } = usePreferences();
+  const { loading: healthLoading, health } = useApiHealth();
+
+  const [sort, setSort] = useState(mode === 'popular' ? 'top' : prefs.defaultSort || 'hot');
+  const [selectedHive, setSelectedHive] = useState('all');
+
+  const joinedNames = useMemo(
+    () => new Set(communities.filter((c) => c.isMember).map((c) => c.name.toLowerCase())),
+    [communities]
+  );
+
+  const visiblePosts = useMemo(() => {
+    let list = [...posts];
+
+    if (mode === 'saved') {
+      const savedSet = new Set(savedPostIds);
+      list = list.filter((p) => savedSet.has(p._id));
+    } else if (mode === 'home' && selectedHive !== 'all') {
+      list = list.filter((p) => p.community.name.toLowerCase() === selectedHive);
+    } else if (mode === 'home' && joinedNames.size > 0 && selectedHive === 'joined') {
+      list = list.filter((p) => joinedNames.has(p.community.name.toLowerCase()));
+    }
+
+    if (sort === 'top') {
+      list.sort((a, b) => b.score - a.score);
+    } else if (sort === 'hot') {
+      list.sort((a, b) => b.score + b.commentCount * 3 - (a.score + a.commentCount * 3));
+    } else {
+      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    return list;
+  }, [posts, mode, savedPostIds, selectedHive, joinedNames, sort]);
+
+  const trendingHives = useMemo(
+    () => [...communities].sort((a, b) => b.memberCount - a.memberCount).slice(0, 5),
+    [communities]
+  );
+
+  const pageHeading =
+    mode === 'saved'
+      ? 'Saved Posts'
+      : mode === 'popular'
+        ? 'Buzzing Across HivePost'
+        : 'Your Hive Feed';
+
+  const pageSubcopy =
+    mode === 'saved'
+      ? 'Threads you bookmarked to revisit later.'
+      : mode === 'popular'
+        ? 'Highest-nectar conversations from every public hive right now.'
+        : 'Fresh discussions, links, and field notes from your communities.';
 
   return (
-    <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-3">
-      <section className="space-y-4 lg:col-span-2">
-        <div className="rounded border border-reddit-border bg-reddit-surface p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="text-base font-bold text-reddit-ink">
-              Hello World — Phase 0 Foundation Ready
-            </h1>
-            <span className="text-xs text-reddit-muted">Target API: {API_BASE_URL}</span>
+    <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 xl:grid-cols-12">
+      {/* Main feed column */}
+      <section className="space-y-4 xl:col-span-8">
+        {/* Feed header */}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight text-hive-ink">{pageHeading}</h1>
+            <p className="mt-0.5 text-sm text-hive-muted">{pageSubcopy}</p>
           </div>
-
-          <p className="mt-2 text-sm text-zinc-700">
-            Both apps are scaffolded and wired to the shared OpenAPI contract. Switch{' '}
-            <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">VITE_USE_MOCKS</code> in{' '}
-            <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs">client/.env</code> to toggle
-            between the Express backend and the local mock adapter.
-          </p>
-
-          <div className="mt-3 rounded bg-zinc-50 p-3 text-xs">
-            {loading && <span className="text-reddit-muted">Checking /api/health...</span>}
-            {!loading && health && (
-              <div className="flex flex-wrap items-center gap-3 text-emerald-700">
-                <span className="font-semibold">Backend Status: {health.status.toUpperCase()}</span>
-                <span>Database: {health.database}</span>
-                <span>Mode: {USE_MOCKS ? 'Mock Adapter' : 'Express REST API'}</span>
-              </div>
-            )}
-            {!loading && error && (
-              <div className="text-amber-700">
-                Could not reach live backend ({error}). Start{' '}
-                <code className="font-mono">npm run dev</code> in{' '}
-                <code className="font-mono">server/</code> or set{' '}
-                <code className="font-mono">VITE_USE_MOCKS=true</code>.
-              </div>
-            )}
+          <div className="flex items-center gap-1 rounded-xl border border-hive-border bg-hive-surface p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => updatePrefs({ density: 'comfortable' })}
+              className={`rounded-lg px-2.5 py-1 transition ${
+                prefs.density === 'comfortable'
+                  ? 'bg-hive-nectar text-hive-honey'
+                  : 'text-hive-muted hover:text-hive-ink'
+              }`}
+            >
+              Card
+            </button>
+            <button
+              type="button"
+              onClick={() => updatePrefs({ density: 'compact' })}
+              className={`rounded-lg px-2.5 py-1 transition ${
+                prefs.density === 'compact'
+                  ? 'bg-hive-nectar text-hive-honey'
+                  : 'text-hive-muted hover:text-hive-ink'
+              }`}
+            >
+              Compact
+            </button>
           </div>
         </div>
 
-        <article className="flex rounded border border-reddit-border bg-reddit-surface transition hover:border-zinc-400">
-          <div className="flex w-10 flex-col items-center gap-1 rounded-l bg-zinc-50 py-3 text-xs font-bold text-zinc-700">
-            <span className="text-reddit-orange">▲</span>
-            <span>{samplePost.score}</span>
-            <span className="text-zinc-400">▼</span>
+        {/* Quick composer bar */}
+        {mode !== 'saved' && (
+          <div className="flex items-center gap-2.5 rounded-2xl border border-hive-border bg-hive-surface p-3 shadow-hive">
+            <HexAvatar
+              name={activeUser?.displayName || activeUser?.username || 'A'}
+              src={activeUser?.avatarUrl}
+              size="sm"
+            />
+            <Link
+              to="/submit"
+              className="flex-1 rounded-full border border-hive-border bg-hive-recessed/70 px-4 py-2 text-sm text-hive-muted transition hover:border-hive-honey/60 hover:bg-hive-elevated hover:text-hive-ink"
+            >
+              Start a conversation in a hive…
+            </Link>
+            <Link
+              to="/submit?type=image"
+              aria-label="Create image post"
+              className="hidden h-9 w-9 items-center justify-center rounded-xl text-hive-muted transition hover:bg-hive-nectar hover:text-hive-honey sm:flex"
+            >
+              <ImageIcon className="h-[18px] w-[18px]" />
+            </Link>
+            <Link
+              to="/submit?type=link"
+              aria-label="Create link post"
+              className="hidden h-9 w-9 items-center justify-center rounded-xl text-hive-muted transition hover:bg-hive-nectar hover:text-hive-honey sm:flex"
+            >
+              <LinkIcon className="h-[18px] w-[18px]" />
+            </Link>
           </div>
-          <div className="flex-1 p-3">
-            <div className="flex items-center gap-1.5 text-xs text-reddit-muted">
-              <span className="font-bold text-reddit-ink">r/{samplePost.community.name}</span>
-              <span>•</span>
-              <span>Posted by u/{samplePost.author.username}</span>
+        )}
+
+        {/* Sort & filter toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hive-border bg-hive-surface px-3 py-2">
+          <div className="flex items-center gap-1" role="tablist" aria-label="Sort posts">
+            {[
+              { id: 'hot', label: 'Buzzing', icon: FlameIcon },
+              { id: 'new', label: 'New', icon: ClockIcon },
+              { id: 'top', label: 'Top', icon: TrophyIcon },
+            ].map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={sort === id}
+                onClick={() => setSort(id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  sort === id
+                    ? 'bg-hive-nectar text-hive-honey'
+                    : 'text-hive-muted hover:bg-hive-recessed hover:text-hive-ink'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          {mode === 'home' && (
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setSelectedHive('all')}
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                  selectedHive === 'all'
+                    ? 'bg-hive-ink text-hive-surface'
+                    : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
+                }`}
+              >
+                All Hives
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedHive('joined')}
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                  selectedHive === 'joined'
+                    ? 'bg-hive-ink text-hive-surface'
+                    : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
+                }`}
+              >
+                My Hives
+              </button>
             </div>
-            <h2 className="mt-1 text-base font-semibold text-reddit-ink">{samplePost.title}</h2>
-            <p className="mt-1.5 text-sm text-zinc-700">{samplePost.content}</p>
-            <div className="mt-3 flex items-center gap-4 text-xs font-semibold text-reddit-muted">
-              <span>{samplePost.commentCount} Comments</span>
-              <span>Summarize with AI</span>
-              <span>Share</span>
+          )}
+        </div>
+
+        {/* Feed list */}
+        {loading ? (
+          <FeedSkeleton />
+        ) : visiblePosts.length === 0 ? (
+          <div className="rounded-2xl border border-hive-border bg-hive-surface px-6 py-12 text-center shadow-hive">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-hive-nectar text-hive-honey">
+              {mode === 'saved' ? (
+                <BookmarkIcon className="h-6 w-6" />
+              ) : (
+                <BeeIcon className="h-6 w-6" />
+              )}
+            </div>
+            <h2 className="mt-3 text-base font-bold text-hive-ink">
+              {mode === 'saved' ? 'No saved posts yet' : 'No posts in this view yet'}
+            </h2>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-hive-muted">
+              {mode === 'saved'
+                ? 'Tap Save on any thread in your feed to keep it right here.'
+                : 'Be the first bee to start a thread or explore more hives.'}
+            </p>
+            <div className="mt-5 flex justify-center gap-2.5">
+              <Link
+                to={mode === 'saved' ? '/' : '/submit'}
+                className="rounded-full bg-hive-honey px-4 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
+              >
+                {mode === 'saved' ? 'Browse Feed' : 'Create Post'}
+              </Link>
+              <Link
+                to="/explore"
+                className="rounded-full border border-hive-border px-4 py-2 text-xs font-bold text-hive-ink transition hover:bg-hive-recessed"
+              >
+                Explore Hives
+              </Link>
             </div>
           </div>
-        </article>
+        ) : (
+          <div className="space-y-3">
+            {visiblePosts.map((post) => (
+              <PostCard key={post._id} post={post} />
+            ))}
+          </div>
+        )}
       </section>
 
-      <aside className="space-y-4">
-        <div className="overflow-hidden rounded border border-reddit-border bg-reddit-surface">
-          <div className="h-9 bg-reddit-blue px-4 py-2 text-xs font-bold uppercase tracking-wider text-white">
-            Phase 0 Deliverables
+      {/* Right sidebar */}
+      <aside className="space-y-4 xl:col-span-4">
+        {/* Welcome / CTA Card */}
+        <div className="overflow-hidden rounded-2xl border border-hive-border bg-hive-surface shadow-hive">
+          <div className="honeycomb-bg border-b border-hive-border bg-gradient-to-br from-[#FFC933]/30 via-hive-nectar to-hive-surface px-4 py-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-hive-honey text-[#FFFDF8] dark:text-[#1F170E]">
+                <BeeIcon className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="text-sm font-extrabold text-hive-ink">Welcome to HivePost</h2>
+                <p className="text-xs text-hive-secondary">
+                  {communities.length} active hives · {posts.length} live threads
+                </p>
+              </div>
+            </div>
           </div>
-          <ul className="space-y-2 p-4 text-xs text-zinc-700">
-            <li>• Express server + Swagger UI (/api/docs)</li>
-            <li>• 6 Mongoose schema skeletons committed</li>
-            <li>• OpenAPI 3.0 contract (docs/openapi.yaml)</li>
-            <li>• Cursor pagination + error envelope</li>
-            <li>• Auth & voting parallel work stubs</li>
-            <li>• React + Tailwind + VITE_USE_MOCKS client</li>
+          <div className="space-y-3 p-4">
+            <p className="text-xs leading-relaxed text-hive-secondary">
+              Share ideas, gather nectar from thoughtful replies, and build topic-focused hives with
+              your favorite communities.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Link
+                to="/submit"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-hive-honey px-3 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
+              >
+                <PlusIcon className="h-3.5 w-3.5" />
+                <span>New Post</span>
+              </Link>
+              <Link
+                to="/explore?create=1"
+                className="inline-flex items-center justify-center rounded-xl border border-hive-border bg-hive-surface px-3 py-2 text-xs font-bold text-hive-ink transition hover:bg-hive-recessed"
+              >
+                Create Hive
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Trending Hives */}
+        <div className="rounded-2xl border border-hive-border bg-hive-surface p-4 shadow-hive">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-extrabold text-hive-ink">Trending Hives</h2>
+            <Link to="/explore" className="text-xs font-bold text-hive-honey hover:underline">
+              See all
+            </Link>
+          </div>
+          <ul className="space-y-2.5">
+            {trendingHives.map((hive) => (
+              <li key={hive._id} className="flex items-center justify-between gap-2.5">
+                <Link
+                  to={`/h/${hive.name}`}
+                  className="flex min-w-0 items-center gap-2.5 transition hover:opacity-85"
+                >
+                  <HexAvatar name={hive.name} size="sm" accent={hive.accentColor} />
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-hive-ink">h/{hive.name}</p>
+                    <p className="tabular-nums text-[11px] text-hive-muted">
+                      {formatCompact(hive.memberCount)} members
+                    </p>
+                  </div>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => toggleJoinCommunity(hive.name)}
+                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition ${
+                    hive.isMember
+                      ? 'border border-hive-border bg-hive-recessed text-hive-ink hover:border-hive-honey hover:text-hive-honey'
+                      : 'bg-hive-honey text-[#FFFDF8] hover:bg-hive-honeyHover dark:text-[#1F170E]'
+                  }`}
+                >
+                  {hive.isMember ? 'Joined' : 'Join'}
+                </button>
+              </li>
+            ))}
           </ul>
+        </div>
+
+        {/* Subtle API connection footer */}
+        <div className="rounded-2xl border border-hive-border bg-hive-surface/80 p-3.5 text-xs text-hive-muted">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 font-semibold text-hive-secondary">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  healthLoading ? 'bg-hive-amber' : health ? 'bg-emerald-500' : 'bg-hive-honey'
+                }`}
+              />
+              {USE_MOCKS
+                ? 'Mock Hive Adapter'
+                : health
+                  ? 'Express API Connected'
+                  : 'Local Preview Mode'}
+            </span>
+            <a
+              href={`${API_BASE_URL}/docs`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-bold text-hive-honey hover:underline"
+            >
+              API Docs
+            </a>
+          </div>
+          <p className="mt-1.5 text-[11px] leading-relaxed">
+            HivePost Client · Built on the OpenAPI contract. Switch{' '}
+            <code className="rounded bg-hive-recessed px-1 py-0.5 font-mono text-[10px] text-hive-ink">
+              VITE_USE_MOCKS
+            </code>{' '}
+            anytime.
+          </p>
         </div>
       </aside>
     </main>

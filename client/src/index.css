@@ -2,9 +2,122 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --hive-honey: #e07a00;
+  --hive-honey-hover: #c46500;
+  --hive-gold: #f5b700;
+  --hive-amber: #f59e0b;
+  --hive-nectar: #fff3d6;
+  --hive-nectar-soft: #fef9eb;
+  --hive-canvas: #f8f3e8;
+  --hive-surface: #fffdf8;
+  --hive-elevated: #ffffff;
+  --hive-recessed: #f1e8d7;
+  --hive-border: #e7dbc5;
+  --hive-border-strong: #d5c2a3;
+  --hive-ink: #1f170e;
+  --hive-secondary: #5c4b37;
+  --hive-muted: #7c6952;
+  color-scheme: light;
+}
+
+.dark {
+  --hive-honey: #f59e0b;
+  --hive-honey-hover: #fbbf24;
+  --hive-gold: #facc15;
+  --hive-amber: #f59e0b;
+  --hive-nectar: #362812;
+  --hive-nectar-soft: #261e12;
+  --hive-canvas: #13100c;
+  --hive-surface: #1d1812;
+  --hive-elevated: #241e17;
+  --hive-recessed: #282118;
+  --hive-border: #382e22;
+  --hive-border-strong: #4d3f2e;
+  --hive-ink: #f7f1e3;
+  --hive-secondary: #cbbba3;
+  --hive-muted: #9e8d76;
+  color-scheme: dark;
+}
+
 @layer base {
+  html {
+    background-color: var(--hive-canvas);
+    color: var(--hive-ink);
+  }
+
   body {
     font-family:
-      -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      'Plus Jakarta Sans',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      sans-serif;
+    background-color: var(--hive-canvas);
+    color: var(--hive-ink);
+    caret-color: var(--hive-honey);
+  }
+
+  ::selection {
+    background-color: rgb(245 183 0 / 32%);
+    color: var(--hive-ink);
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2.5px solid var(--hive-honey);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp flat-top & pointy-top hexagon clipping helpers for avatars and hive marks */
+.hex-clip {
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+}
+
+/* Subtle geometric honeycomb texture for banners & auth canvas */
+.honeycomb-bg {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='98' viewBox='0 0 56 98'%3E%3Cg fill='none' stroke='%23D97706' stroke-opacity='0.14' stroke-width='1.15'%3E%3Cpath d='M28 0 L56 16.33 L56 49 L28 65.33 L0 49 L0 16.33 Z'/%3E%3Cpath d='M28 65.33 L28 98'/%3E%3Cpath d='M56 49 L56 81.67 L28 98 L0 81.67 L0 49'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 56px 98px;
+}
+
+.dark .honeycomb-bg {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='98' viewBox='0 0 56 98'%3E%3Cg fill='none' stroke='%23F59E0B' stroke-opacity='0.12' stroke-width='1.15'%3E%3Cpath d='M28 0 L56 16.33 L56 49 L28 65.33 L0 49 L0 16.33 Z'/%3E%3Cpath d='M28 65.33 L28 98'/%3E%3Cpath d='M56 49 L56 81.67 L28 98 L0 81.67 L0 49'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.honeycomb-subtle {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='84' viewBox='0 0 48 84'%3E%3Cg fill='none' stroke='%23B45309' stroke-opacity='0.06' stroke-width='1'%3E%3Cpath d='M24 0 L48 14 L48 42 L24 56 L0 42 L0 14 Z'/%3E%3Cpath d='M48 42 L48 70 L24 84 L0 70 L0 42'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 48px 84px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded border border-reddit-border bg-zinc-50 px-3 py-2 text-sm text-reddit-ink outline-none focus:border-reddit-blue focus:bg-white;
   }
 }

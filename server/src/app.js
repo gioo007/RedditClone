@@ -9,7 +9,8 @@ import swaggerUi from 'swagger-ui-express';
 import YAML from 'yaml';
 
 import { env } from './config/env.js';
-import { errorHandler, notFoundHandler } from './schemas/middleware/error.js';import apiRoutes from './routes/index.js';
+import { errorHandler, notFoundHandler } from './schemas/middleware/error.js';
+import apiRoutes from './routes/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const openApiPath = path.resolve(__dirname, '../../docs/openapi.yaml');
@@ -17,6 +18,7 @@ const openApiSpec = YAML.parse(fs.readFileSync(openApiPath, 'utf8'));
 
 export function createApp({ registerExtraRoutes } = {}) {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(
     helmet({
@@ -31,7 +33,7 @@ export function createApp({ registerExtraRoutes } = {}) {
   );
 
   if (env.nodeEnv !== 'test') {
-    app.use(morgan('dev'));
+    app.use(morgan(':method :status :response-time ms'));
   }
 
   app.use(express.json({ limit: '1mb' }));

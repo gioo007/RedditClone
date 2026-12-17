@@ -1,17 +1,19 @@
 
 import { Router } from 'express';
+import authRoutes from './auth.routes.js';
 import healthRoutes from './health.routes.js';
+import postRoutes, { communityPostRoutes } from './post.routes.js';
 import voteRoutes from './vote.routes.js';
 
 const router = Router();
 
 router.use('/health', healthRoutes);
-
-// Voting endpoints
+router.use('/auth', authRoutes);
+router.use('/posts', postRoutes);
+router.use('/communities', communityPostRoutes);
 router.use('/', voteRoutes);
 
-// Track mount points reserved by docs/openapi.yaml:
-// Phase 2 (Member B): /auth, /users, /communities, /search
-// Phase 3 (Member C): /feed, /posts, /comments
+// Remaining track mount points reserved by docs/openapi.yaml:
+// /users, /communities (other routes), /search, /feed, /comments
 
 export default router;

@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { before, after, beforeEach, describe, it } from 'node:test';
 import { once } from 'node:events';
 
+import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 import { createApp } from '../src/app.js';
-import { Vote, Post, Comment } from '../src/models/index.js';
+import { env } from '../src/config/env.js';
+import { Vote, Post, Comment, User } from '../src/models/index.js';
 
 let replSet;
 let server;
@@ -28,6 +30,7 @@ before(
     await Vote.init();
     await Post.init();
     await Comment.init();
+    await User.init();
     await Vote.createIndexes();
 
     const app = createApp();
@@ -63,6 +66,7 @@ beforeEach(async () => {
   await Vote.deleteMany({});
   await Post.deleteMany({});
   await Comment.deleteMany({});
+  await User.deleteMany({});
 });
 
 async function makeTarget(Model, overrides = {}) {
@@ -79,14 +83,34 @@ async function makeTarget(Model, overrides = {}) {
   return _id;
 }
 
-async function sendVote(path, value, userId) {
+async function makeUser() {
+  const _id = newId();
+  const suffix = String(_id).slice(-8);
+
+  await User.collection.insertOne({
+    _id,
+    username: `voter_${suffix}`,
+    email: `voter_${suffix}@example.com`,
+    passwordHash: 'test_hash',
+  });
+
+  const token = jwt.sign({ sub: String(_id) }, env.jwtSecret, {
+    algorithm: 'HS256',
+    expiresIn: '15m',
+    issuer: env.jwtIssuer,
+    audience: env.jwtAudience,
+  });
+
+  return { _id, token };
+}
+
+async function sendVote(path, value, user) {
   const headers = {
     'Content-Type': 'application/json',
   };
 
-  if (userId) {
-    headers['x-dev-user-id'] = String(userId);
-    headers['x-dev-username'] = 'voting_test_user';
+  if (user?.token) {
+    headers.Authorization = `Bearer ${user.token}`;
   }
 
   const response = await fetch(`${baseUrl}${path}`, {
@@ -132,26 +156,26 @@ describe(
   () => {
     it('Upvotes a post through the HTTP endpoint', async () => {
       const postId = await makeTarget(Post);
-      const userId = newId();
+      const user = await makeUser();
 
-      const result = await sendVote(`/posts/${postId}/vote`, 1, userId);
+      const result = await sendVote(`/posts/${postId}/vote`, 1, user);
 
       expectVote(result, postId, 'Post', 1);
     });
 
     it('Repeated upvotes are idempotent', async () => {
       const postId = await makeTarget(Post);
-      const userId = newId();
+      const user = await makeUser();
 
-      await sendVote(`/posts/${postId}/vote`, 1, userId);
+      await sendVote(`/posts/${postId}/vote`, 1, user);
 
-      const result = await sendVote(`/posts/${postId}/vote`, 1, userId);
+      const result = await sendVote(`/posts/${postId}/vote`, 1, user);
 
       expectVote(result, postId, 'Post', 1);
 
       assert.equal(
         await Vote.countDocuments({
-          user: userId,
+          user: user._id,
           targetId: postId,
           targetType: 'Post',
         }),
@@ -161,22 +185,22 @@ describe(
 
     it('Switches an upvote to a downvote', async () => {
       const postId = await makeTarget(Post);
-      const userId = newId();
+      const user = await makeUser();
 
-      await sendVote(`/posts/${postId}/vote`, 1, userId);
+      await sendVote(`/posts/${postId}/vote`, 1, user);
 
-      const result = await sendVote(`/posts/${postId}/vote`, -1, userId);
+      const result = await sendVote(`/posts/${postId}/vote`, -1, user);
 
       expectVote(result, postId, 'Post', -1);
     });
 
     it('Removes an existing vote', async () => {
       const postId = await makeTarget(Post);
-      const userId = newId();
+      const user = await makeUser();
 
-      await sendVote(`/posts/${postId}/vote`, 1, userId);
+      await sendVote(`/posts/${postId}/vote`, 1, user);
 
-      const result = await sendVote(`/posts/${postId}/vote`, 0, userId);
+      const result = await sendVote(`/posts/${postId}/vote`, 0, user);
 
       expectVote(result, postId, 'Post', 0);
 
@@ -186,7 +210,7 @@ describe(
     it('Votes on a comment through the HTTP endpoint', async () => {
       const commentId = await makeTarget(Comment);
 
-      const result = await sendVote(`/comments/${commentId}/vote`, -1, newId());
+      const result = await sendVote(`/comments/${commentId}/vote`, -1, await makeUser());
 
       expectVote(result, commentId, 'Comment', -1);
     });
@@ -204,7 +228,7 @@ describe(
     it('Rejects invalid vote values', async () => {
       const postId = await makeTarget(Post);
 
-      const result = await sendVote(`/posts/${postId}/vote`, 5, newId());
+      const result = await sendVote(`/posts/${postId}/vote`, 5, await makeUser());
 
       expectError(result, 400, 'VALIDATION_ERROR');
 
@@ -212,13 +236,13 @@ describe(
     });
 
     it('Rejects invalid target IDs', async () => {
-      const result = await sendVote('/posts/invalid-id/vote', 1, newId());
+      const result = await sendVote('/posts/invalid-id/vote', 1, await makeUser());
 
       expectError(result, 400, 'VALIDATION_ERROR');
     });
 
     it('Returns 404 for a nonexistent post', async () => {
-      const result = await sendVote(`/posts/${newId()}/vote`, 1, newId());
+      const result = await sendVote(`/posts/${newId()}/vote`, 1, await makeUser());
 
       expectError(result, 404, 'NOT_FOUND');
 
@@ -226,7 +250,7 @@ describe(
     });
 
     it('Returns 404 for a nonexistent comment', async () => {
-      const result = await sendVote(`/comments/${newId()}/vote`, 1, newId());
+      const result = await sendVote(`/comments/${newId()}/vote`, 1, await makeUser());
 
       expectError(result, 404, 'NOT_FOUND');
 
@@ -236,7 +260,7 @@ describe(
     it('Returns 404 when voting on a deleted post', async () => {
       const postId = await makeTarget(Post, { isDeleted: true });
 
-      const result = await sendVote(`/posts/${postId}/vote`, 1, newId());
+      const result = await sendVote(`/posts/${postId}/vote`, 1, await makeUser());
 
       expectError(result, 404, 'NOT_FOUND');
 
@@ -246,7 +270,7 @@ describe(
     it('Returns 404 when voting on a removed comment', async () => {
       const commentId = await makeTarget(Comment, { isRemoved: true });
 
-      const result = await sendVote(`/comments/${commentId}/vote`, 1, newId());
+      const result = await sendVote(`/comments/${commentId}/vote`, 1, await makeUser());
 
       expectError(result, 404, 'NOT_FOUND');
 
