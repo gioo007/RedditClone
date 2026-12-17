@@ -125,6 +125,22 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     return paginateItems(sorted, urlObj);
   }
 
+  const communityMembershipMatch = pathname.match(/^\/communities\/([^/]+)\/(join|leave)$/);
+  if (communityMembershipMatch && normalizedMethod === 'POST') {
+    const name = communityMembershipMatch[1].toLowerCase();
+    const action = communityMembershipMatch[2];
+    const found = communitiesState.find((c) => c.name.toLowerCase() === name);
+    if (!found) mockNotFound(`Community r/${communityMembershipMatch[1]} not found`);
+    if (action === 'join' && !found.isMember) {
+      found.isMember = true;
+      found.memberCount += 1;
+    } else if (action === 'leave' && found.isMember) {
+      found.isMember = false;
+      found.memberCount = Math.max(0, found.memberCount - 1);
+    }
+    return { success: true, data: found };
+  }
+
   const communityDetailMatch = pathname.match(/^\/communities\/([^/]+)$/);
   if (communityDetailMatch && normalizedMethod === 'GET') {
     const name = communityDetailMatch[1].toLowerCase();
@@ -173,8 +189,44 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
 
   const postCommentsMatch = pathname.match(/^\/posts\/([^/]+)\/comments$/);
   if (postCommentsMatch && normalizedMethod === 'GET') {
+    const sortParam = urlObj.searchParams.get('sort') || 'top';
     const list = commentsState.filter((c) => c.post === postCommentsMatch[1]);
-    return { success: true, data: list };
+    return { success: true, data: sortPosts(list, sortParam) };
+  }
+
+  if (postCommentsMatch && normalizedMethod === 'POST') {
+    const post = postsState.find((p) => p._id === postCommentsMatch[1]);
+    if (!post) mockNotFound('Post not found');
+    const parentId = body?.parentCommentId || null;
+    const parent = parentId ? commentsState.find((c) => c._id === parentId) : null;
+    const now = new Date().toISOString();
+    const newComment = {
+      _id: `65f1a2b3c4d5e6f7a8b9${String(commentsState.length + 400).padStart(4, '0')}`,
+      post: post._id,
+      community: post.community._id,
+      author: {
+        _id: currentUser._id,
+        username: currentUser.username,
+        displayName: currentUser.displayName,
+        avatarUrl: currentUser.avatarUrl,
+      },
+      parentComment: parent ? parent._id : null,
+      depth: parent ? Math.min(10, parent.depth + 1) : 0,
+      content: String(body?.content || '').trim(),
+      score: 0,
+      upvoteCount: 0,
+      downvoteCount: 0,
+      userVote: 0,
+      isDeleted: false,
+      isRemoved: false,
+      removedReason: null,
+      editedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    commentsState.push(newComment);
+    post.commentCount += 1;
+    return { success: true, data: newComment };
   }
 
   const commentVoteMatch = pathname.match(/^\/comments\/([^/]+)\/vote$/);
@@ -184,18 +236,78 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     return applyVoteMutation(comment, 'Comment', Number(body?.value ?? 0));
   }
 
+  const commentRemoveMatch = pathname.match(/^\/comments\/([^/]+)\/remove$/);
+  if (commentRemoveMatch && normalizedMethod === 'POST') {
+    const comment = commentsState.find((c) => c._id === commentRemoveMatch[1]);
+    if (!comment) mockNotFound('Comment not found');
+    comment.isRemoved = true;
+    comment.content = '[removed by moderator]';
+    comment.removedReason = body?.reason || null;
+    return { success: true, data: comment };
+  }
+
+  const commentItemMatch = pathname.match(/^\/comments\/([^/]+)$/);
+  if (commentItemMatch && normalizedMethod === 'PATCH') {
+    const comment = commentsState.find((c) => c._id === commentItemMatch[1]);
+    if (!comment) mockNotFound('Comment not found');
+    comment.content = String(body?.content || '').trim();
+    comment.editedAt = new Date().toISOString();
+    return { success: true, data: comment };
+  }
+
+  if (commentItemMatch && normalizedMethod === 'DELETE') {
+    const comment = commentsState.find((c) => c._id === commentItemMatch[1]);
+    if (!comment) mockNotFound('Comment not found');
+    comment.isDeleted = true;
+    comment.content = '[deleted]';
+    comment.author = {
+      _id: '000000000000000000000000',
+      username: '[deleted]',
+      displayName: '[deleted]',
+      avatarUrl: '',
+    };
+    return { success: true, data: comment };
+  }
+
   if (normalizedMethod === 'GET' && pathname === '/search') {
     const q = (urlObj.searchParams.get('q') || '').trim().toLowerCase();
-    const communities = communitiesState.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.title.toLowerCase().includes(q)
+    const type = urlObj.searchParams.get('type') || 'all';
+    const limit = Math.min(50, Math.max(1, Number(urlObj.searchParams.get('limit')) || 20));
+    const matchedCommunities = communitiesState.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.title.toLowerCase().includes(q) ||
+        (c.description || '').toLowerCase().includes(q)
     );
-    const users = MOCK_USERS.filter(
+    const matchedUsers = MOCK_USERS.filter(
       (u) => u.username.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q)
     );
+
+    if (type === 'communities') {
+      const page = paginateItems(matchedCommunities, urlObj);
+      return {
+        success: true,
+        data: { communities: page.data, users: [] },
+        pagination: page.pagination,
+      };
+    }
+
+    if (type === 'users') {
+      const page = paginateItems(matchedUsers, urlObj);
+      return {
+        success: true,
+        data: { communities: [], users: page.data },
+        pagination: page.pagination,
+      };
+    }
+
     return {
       success: true,
-      data: { communities, users },
-      pagination: { nextCursor: null, hasMore: false, limit: 20 },
+      data: {
+        communities: matchedCommunities.slice(0, limit),
+        users: matchedUsers.slice(0, limit),
+      },
+      pagination: { nextCursor: null, hasMore: false, limit },
     };
   }
 

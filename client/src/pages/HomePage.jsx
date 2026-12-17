@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { API_BASE_URL, USE_MOCKS } from '../api/index.js';
 import { MOCK_POSTS } from '../api/mockData.js';
 import { useApiHealth } from '../hooks/useApiHealth.js';
@@ -56,10 +57,17 @@ export default function HomePage() {
               <span>•</span>
               <span>Posted by u/{samplePost.author.username}</span>
             </div>
-            <h2 className="mt-1 text-base font-semibold text-reddit-ink">{samplePost.title}</h2>
+            <Link
+              to={`/posts/${samplePost._id}`}
+              className="mt-1 block text-base font-semibold text-reddit-ink hover:underline"
+            >
+              {samplePost.title}
+            </Link>
             <p className="mt-1.5 text-sm text-zinc-700">{samplePost.content}</p>
             <div className="mt-3 flex items-center gap-4 text-xs font-semibold text-reddit-muted">
-              <span>{samplePost.commentCount} Comments</span>
+              <Link to={`/posts/${samplePost._id}`} className="hover:text-reddit-ink hover:underline">
+                {samplePost.commentCount} Comments
+              </Link>
               <span>Summarize with AI</span>
               <span>Share</span>
             </div>

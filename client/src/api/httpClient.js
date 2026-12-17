@@ -31,23 +31,36 @@ export class ApiClientError extends Error {
   }
 }
 
-function buildUrl(path, params) {
-  const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  const url = new URL(`${API_BASE_URL}${cleanPath}`);
+function buildSearchParams(params) {
+  const sp = new URLSearchParams();
   if (params) {
     Object.entries(params).forEach(([key, val]) => {
       if (val !== undefined && val !== null && val !== '') {
-        url.searchParams.set(key, String(val));
+        sp.set(key, String(val));
       }
     });
   }
+  return sp;
+}
+
+function buildUrl(path, params) {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const url = new URL(`${API_BASE_URL}${cleanPath}`);
+  const sp = buildSearchParams(params);
+  sp.forEach((val, key) => url.searchParams.set(key, val));
   return url.toString();
 }
 
-export async function apiRequest(path, { method = 'GET', params, body, headers = {} } = {}) {
+export async function apiRequest(
+  path,
+  { method = 'GET', params, body, headers = {}, signal } = {}
+) {
   if (USE_MOCKS) {
-    const queryString = params ? `?${new URLSearchParams(params).toString()}` : '';
-    return handleMockRequest(`${path}${queryString}`, { method, body });
+    if (signal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
+    const qs = buildSearchParams(params).toString();
+    return handleMockRequest(`${path}${qs ? `?${qs}` : ''}`, { method, body });
   }
 
   const url = buildUrl(path, params);
@@ -64,6 +77,7 @@ export async function apiRequest(path, { method = 'GET', params, body, headers =
     method,
     headers: requestHeaders,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal,
   });
 
   const payload = await response.json().catch(() => null);
