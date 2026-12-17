@@ -27,21 +27,22 @@ and prevents duplicate votes during concurrent requests.
 
 | File | Responsibility |
 | --- | --- |
-| models/Vote.js | Vote schema and database indexes |
-| services/vote.service.js | Voting logic and transactions |
-| controllers/voteController.js | Request and response handling |
-| routes/voteRoutes.js | Voting API endpoints |
-| routes/index.js | Route registration |
-| middleware/attachUserVotes.js | User vote retrieval |
-| tests/Vote.concurrency.test.js | Functional and concurrency tests |
+| `server/src/models/Vote.js` | Vote schema and database indexes |
+| `server/src/services/vote.service.js` | Voting logic and transactions |
+| `server/src/controllers/vote.controller.js` | Request and response handling |
+| `server/src/routes/vote.routes.js` | Voting API endpoints |
+| `server/src/routes/index.js` | Route registration |
+| `server/src/schemas/middleware/attachUserVotes.js` | User vote retrieval |
+| `server/tests/Vote.concurrency.test.js` | Functional, concurrency, and rollback tests |
+| `server/tests/Vote.api.test.js` | HTTP endpoint integration tests |
 
 ### Frontend
 
 | File | Responsibility |
 | --- | --- |
-| api/Votes.js | Shared API integration |
-| components/VoteButtons.jsx | Interactive voting component |
-| components/VoteButtons.css | Voting component styling |
+| `client/src/api/votes.js` | Shared API integration |
+| `client/src/components/VoteButtons.jsx` | Interactive voting component |
+| `client/src/components/VoteButtons.css` | Voting component styling |
 
 ## 4. Database Design
 
@@ -230,15 +231,12 @@ All voting service tests passed successfully.
 
 Completed:
 
-- Core voting implementation.
-- Database consistency testing.
-- All 13 voting service tests.
+- Core voting implementation (including deleted/removed target checks).
+- Database consistency, concurrency, and transaction rollback tests (`tests/Vote.concurrency.test.js`).
+- HTTP endpoint integration tests (`tests/Vote.api.test.js`).
+- Reusable frontend voting component and API wrapper (`VoteButtons.jsx`, `votes.js`).
 
 Pending final integration:
 
-- Complete backend test suite.
-- HTTP endpoint testing.
-- Dedicated transaction rollback test.
-- Frontend page integration and runtime testing.
-- Shared API and schema documentation verification.
-- Dependency security review.
+- Frontend page integration (wiring `VoteButtons` into feed/post/comment pages once Phase 3 views land).
+- Complete backend test suite across all phases.

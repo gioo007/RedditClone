@@ -93,7 +93,7 @@ export async function castVote({ userId, targetType = 'Post', targetId, value })
   const filter = {
     user: userId,
     targetType,
-    targetId: targetId,
+    targetId,
   };
 
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -105,12 +105,12 @@ export async function castVote({ userId, targetType = 'Post', targetId, value })
       await session.withTransaction(async () => {
         result = null;
 
-        // 1. Check that the post or comment exists.
+        // 1. Check that the post or comment exists and is still active.
         const target = await TargetModel.findById(targetId)
-          .select('score upvoteCount downvoteCount')
+          .select('score upvoteCount downvoteCount isDeleted isRemoved')
           .session(session);
 
-        if (!target) {
+        if (!target || target.isDeleted || target.isRemoved) {
           throw ApiError.notFound(`${targetType} not found`);
         }
 

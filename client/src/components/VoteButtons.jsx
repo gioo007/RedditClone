@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { votePost, voteComment } from '../api/Votes.js';
+import { votePost, voteComment } from '../api/votes.js';
 import './VoteButtons.css';
 
 function formatScore(n) {
@@ -75,9 +75,32 @@ export default function VoteButtons({
   // Prevent overlapping API requests.
   const inFlight = useRef(false);
 
-  // Synchronize with updated parent data.
+  // Track mount status and active target to ignore stale responses.
+  const isMounted = useRef(true);
+  const targetGeneration = useRef(0);
+  const targetId = targetType === 'Comment' ? commentId : postId;
+  const prevTargetKey = useRef(`${targetType}:${targetId}`);
+
   useEffect(() => {
-    if (inFlight.current) return;
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  // Reset on target change, or synchronize with updated parent data when idle.
+  useEffect(() => {
+    const nextKey = `${targetType}:${targetId}`;
+    const targetChanged = prevTargetKey.current !== nextKey;
+
+    if (targetChanged) {
+      prevTargetKey.current = nextKey;
+      targetGeneration.current += 1;
+      inFlight.current = false;
+      setError('');
+    } else if (inFlight.current) {
+      return;
+    }
 
     confirmed.current = {
       score,
@@ -90,12 +113,13 @@ export default function VoteButtons({
       score,
       vote: userVote,
     });
-  }, [score, userVote]);
+  }, [targetType, targetId, score, userVote]);
 
   // Process voting requests sequentially.
   const flush = async () => {
     if (inFlight.current) return;
 
+    const generation = targetGeneration.current;
     inFlight.current = true;
 
     try {
@@ -110,6 +134,10 @@ export default function VoteButtons({
               ? await voteComment(commentId, sent)
               : await votePost(postId, sent);
         } catch (err) {
+          if (!isMounted.current || targetGeneration.current !== generation) {
+            return;
+          }
+
           // Restore the last confirmed state.
           desired.current = confirmed.current.vote;
 
@@ -121,6 +149,10 @@ export default function VoteButtons({
             onRequireLogin?.();
           }
 
+          return;
+        }
+
+        if (!isMounted.current || targetGeneration.current !== generation) {
           return;
         }
 
@@ -140,7 +172,9 @@ export default function VoteButtons({
         onVoteChange?.(data);
       }
     } finally {
-      inFlight.current = false;
+      if (targetGeneration.current === generation) {
+        inFlight.current = false;
+      }
     }
   };
 

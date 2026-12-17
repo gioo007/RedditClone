@@ -15,7 +15,7 @@
     "lint": "eslint .",
     "format": "prettier --ignore-path ../.prettierignore --write . ../scripts ../CONTRIBUTING.md ../docs/openapi.yaml",
     "format:check": "prettier --ignore-path ../.prettierignore --check . ../scripts ../CONTRIBUTING.md ../docs/openapi.yaml",
-    "test:voting": "cross-env NODE_ENV=test node --test tests/Vote.concurrency.test.js"
+    "test:voting": "cross-env NODE_ENV=test node --test --test-concurrency=1 tests/Vote.concurrency.test.js tests/Vote.api.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

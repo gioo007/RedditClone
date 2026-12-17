@@ -65,7 +65,7 @@ beforeEach(async () => {
   await Comment.deleteMany({});
 });
 
-async function makeTarget(Model) {
+async function makeTarget(Model, overrides = {}) {
   const _id = newId();
 
   await Model.collection.insertOne({
@@ -73,6 +73,7 @@ async function makeTarget(Model) {
     score: 0,
     upvoteCount: 0,
     downvoteCount: 0,
+    ...overrides,
   });
 
   return _id;
@@ -226,6 +227,26 @@ describe(
 
     it('Returns 404 for a nonexistent comment', async () => {
       const result = await sendVote(`/comments/${newId()}/vote`, 1, newId());
+
+      expectError(result, 404, 'NOT_FOUND');
+
+      assert.equal(await Vote.countDocuments({}), 0);
+    });
+
+    it('Returns 404 when voting on a deleted post', async () => {
+      const postId = await makeTarget(Post, { isDeleted: true });
+
+      const result = await sendVote(`/posts/${postId}/vote`, 1, newId());
+
+      expectError(result, 404, 'NOT_FOUND');
+
+      assert.equal(await Vote.countDocuments({}), 0);
+    });
+
+    it('Returns 404 when voting on a removed comment', async () => {
+      const commentId = await makeTarget(Comment, { isRemoved: true });
+
+      const result = await sendVote(`/comments/${commentId}/vote`, 1, newId());
 
       expectError(result, 404, 'NOT_FOUND');
 
