@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "test": "cross-env NODE_ENV=test node --test tests/*.test.js",
+    "test": "cross-env NODE_ENV=test node --test --test-concurrency=1 tests/*.test.js",
     "seed": "node ../scripts/seed.js",
     "lint": "eslint .",
     "format": "prettier --ignore-path ../.prettierignore --write . ../scripts ../CONTRIBUTING.md ../docs/openapi.yaml",
