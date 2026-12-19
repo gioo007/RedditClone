@@ -1,7 +1,6 @@
 import mongoose from 'mongoose';
 import { env } from './env.js';
-import { RefreshToken } from '../models/RefreshToken.js';
-import { User } from '../models/User.js';
+import { Comment, Community, Membership, Post, RefreshToken, User, Vote } from '../models/index.js';
 
 const READY_STATE_MAP = {
   0: 'disconnected',
@@ -32,7 +31,15 @@ export async function connectDB(uri = env.mongodbUri) {
     return false;
   }
 
-  await Promise.all([User.createIndexes(), RefreshToken.createIndexes()]);
+  await Promise.all([
+    User.createIndexes(),
+    RefreshToken.createIndexes(),
+    Community.createIndexes(),
+    Membership.createIndexes(),
+    Post.createIndexes(),
+    Comment.createIndexes(),
+    Vote.createIndexes(),
+  ]);
   console.log(`[db] Connected to MongoDB (${mongoose.connection.name})`);
   return true;
 }
