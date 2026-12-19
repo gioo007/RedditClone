@@ -6,6 +6,12 @@ export const API_BASE_URL = envMeta.VITE_API_URL || '/api';
 export const USE_MOCKS = String(envMeta.VITE_USE_MOCKS || 'false').toLowerCase() === 'true';
 
 let accessToken = null;
+let tokenEpoch = 0;
+let refreshInFlight = null;
+let authHandlers = {
+  onRefreshSuccess: null,
+  onRefreshFailure: null,
+};
 
 if (typeof window !== 'undefined' && window.localStorage) {
   try {
@@ -16,7 +22,16 @@ if (typeof window !== 'undefined' && window.localStorage) {
 }
 
 export function setAccessToken(token) {
+  tokenEpoch += 1;
   accessToken = token || null;
+}
+
+export function getAccessToken() {
+  return accessToken;
+}
+
+export function configureAuthHandlers({ onRefreshSuccess = null, onRefreshFailure = null } = {}) {
+  authHandlers = { onRefreshSuccess, onRefreshFailure };
 }
 
 export class ApiClientError extends Error {
@@ -32,7 +47,11 @@ export class ApiClientError extends Error {
 function buildUrl(path, params) {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const baseUrl = API_BASE_URL.endsWith('/') ? API_BASE_URL.slice(0, -1) : API_BASE_URL;
-  const url = new URL(`${baseUrl}${cleanPath}`, window.location.origin);
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'http://localhost';
+  const url = new URL(`${baseUrl}${cleanPath}`, origin);
   if (params) {
     Object.entries(params).forEach(([key, val]) => {
       if (val !== undefined && val !== null && val !== '') {
@@ -43,13 +62,81 @@ function buildUrl(path, params) {
   return url.toString();
 }
 
-export async function apiRequest(path, { method = 'GET', params, body, headers = {} } = {}) {
+function isAuthEndpoint(path) {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return cleanPath === '/auth' || cleanPath.startsWith('/auth/');
+}
+
+function toApiError(statusCode, payload) {
+  const apiErr = payload?.error || {};
+  return new ApiClientError(apiErr.message || `Request failed with status ${statusCode}`, {
+    statusCode,
+    code: apiErr.code || 'INTERNAL_ERROR',
+    details: apiErr.details || [],
+  });
+}
+
+async function refreshAccessTokenSingleFlight() {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+
+  const startEpoch = tokenEpoch;
+
+  refreshInFlight = (async () => {
+    const response = await fetch(buildUrl('/auth/refresh'), {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      credentials: 'include',
+    });
+
+    const payload = await response.json().catch(() => null);
+
+    if (!response.ok || payload?.success === false || !payload?.data?.token) {
+      if (tokenEpoch === startEpoch) {
+        accessToken = null;
+        tokenEpoch += 1;
+        if (response.status === 401 || response.status === 403) {
+          authHandlers.onRefreshFailure?.(toApiError(response.status, payload));
+        }
+      }
+      throw toApiError(response.status, payload);
+    }
+
+    if (tokenEpoch === startEpoch) {
+      accessToken = payload.data.token;
+      tokenEpoch += 1;
+      authHandlers.onRefreshSuccess?.(payload.data);
+    }
+
+    return payload.data.token;
+  })().finally(() => {
+    refreshInFlight = null;
+  });
+
+  return refreshInFlight;
+}
+
+export async function apiRequest(
+  path,
+  { method = 'GET', params, body, headers = {}, _retried = false } = {}
+) {
   if (USE_MOCKS) {
-    const queryString = params ? `?${new URLSearchParams(params).toString()}` : '';
+    const search = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([key, val]) => {
+        if (val !== undefined && val !== null && val !== '') {
+          search.set(key, String(val));
+        }
+      });
+    }
+    const qs = search.toString();
+    const queryString = qs ? `?${qs}` : '';
     return handleMockRequest(`${path}${queryString}`, { method, body });
   }
 
   const url = buildUrl(path, params);
+  const hadAuthToken = Boolean(accessToken);
 
   const requestHeaders = {
     Accept: 'application/json',
@@ -67,13 +154,17 @@ export async function apiRequest(path, { method = 'GET', params, body, headers =
 
   const payload = await response.json().catch(() => null);
 
+  if (response.status === 401 && !_retried && !isAuthEndpoint(path) && hadAuthToken) {
+    try {
+      await refreshAccessTokenSingleFlight();
+    } catch {
+      throw toApiError(response.status, payload);
+    }
+    return apiRequest(path, { method, params, body, headers, _retried: true });
+  }
+
   if (!response.ok || payload?.success === false) {
-    const apiErr = payload?.error || {};
-    throw new ApiClientError(apiErr.message || `Request failed with status ${response.status}`, {
-      statusCode: response.status,
-      code: apiErr.code || 'INTERNAL_ERROR',
-      details: apiErr.details || [],
-    });
+    throw toApiError(response.status, payload);
   }
 
   return payload;

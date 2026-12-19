@@ -1,50 +1,68 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { socialService } from '../api/socialService.js';
 import HexAvatar from '../components/HexAvatar.jsx';
-import { SearchIcon } from '../components/Icons.jsx';
+import { AlertCircleIcon, SearchIcon } from '../components/Icons.jsx';
 import PostCard from '../components/PostCard.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { formatCompact } from '../utils/formatters.js';
+import { applyPostMutationToList } from '../utils/hiveHelpers.js';
 
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialQuery = searchParams.get('q') || '';
-  const { toggleJoinCommunity, communities: storeCommunities } = useHive();
+  const initialQuery = (searchParams.get('q') || '').trim();
+  const { toggleJoinCommunity, communities: storeCommunities, subscribePostEvents } = useHive();
 
   const [inputValue, setInputValue] = useState(initialQuery);
   const [tab, setTab] = useState('all');
   const [results, setResults] = useState({ posts: [], communities: [], users: [] });
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const runSearch = useCallback(async (q) => {
+    if (!q) {
+      setResults({ posts: [], communities: [], users: [] });
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await socialService.search(q);
+      const data = res?.data || {};
+      setResults({
+        posts: data.posts || [],
+        communities: data.communities || [],
+        users: data.users || [],
+      });
+    } catch (err) {
+      setResults({ posts: [], communities: [], users: [] });
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     setInputValue(initialQuery);
-    let cancelled = false;
-    setLoading(true);
+    runSearch(initialQuery);
+  }, [initialQuery, runSearch]);
 
-    socialService
-      .search(initialQuery)
-      .then((res) => {
-        if (cancelled) return;
-        const data = res?.data || {};
-        setResults({
-          posts: data.posts || [],
-          communities: data.communities || [],
-          users: data.users || [],
-        });
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [initialQuery]);
+  useEffect(() => {
+    return subscribePostEvents((event) => {
+      setResults((prev) => ({
+        ...prev,
+        posts: applyPostMutationToList(prev.posts, event),
+      }));
+    });
+  }, [subscribePostEvents]);
 
   function handleSubmit(event) {
     event.preventDefault();
-    setSearchParams(inputValue.trim() ? { q: inputValue.trim() } : {});
+    const cleaned = inputValue.trim();
+    setSearchParams(cleaned ? { q: cleaned } : {});
   }
 
   const totalCount = results.posts.length + results.communities.length + results.users.length;
@@ -99,10 +117,34 @@ export default function SearchPage() {
         )}
       </div>
 
-      {loading ? (
+      {!initialQuery ? (
+        <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
+          <h2 className="text-base font-bold text-hive-ink">Search HivePost</h2>
+          <p className="mt-1 text-sm text-hive-muted">
+            Enter a keyword above to find communities, members, and threads.
+          </p>
+        </div>
+      ) : loading ? (
         <div className="animate-pulse space-y-3">
           <div className="h-24 rounded-2xl bg-hive-surface" />
           <div className="h-24 rounded-2xl bg-hive-surface" />
+        </div>
+      ) : error ? (
+        <div className="rounded-2xl border border-red-200 bg-hive-surface p-10 text-center shadow-hive dark:border-red-900/50">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300">
+            <AlertCircleIcon className="h-6 w-6" />
+          </div>
+          <h2 className="mt-3 text-base font-bold text-hive-ink">Search failed</h2>
+          <p className="mt-1 text-sm text-hive-muted">
+            {error.message || 'Could not reach the search service.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => runSearch(initialQuery)}
+            className="mt-4 rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] dark:text-[#1F170E]"
+          >
+            Retry
+          </button>
         </div>
       ) : totalCount === 0 ? (
         <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
@@ -131,7 +173,7 @@ export default function SearchPage() {
                       className="flex items-center justify-between gap-3 rounded-2xl border border-hive-border bg-hive-surface p-3.5 shadow-hive"
                     >
                       <Link to={`/h/${hive.name}`} className="flex min-w-0 items-center gap-3">
-                        <HexAvatar name={hive.name} size="sm" />
+                        <HexAvatar name={hive.name} src={hive.iconUrl} size="sm" />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-bold text-hive-ink">h/{hive.name}</p>
                           <p className="truncate text-xs text-hive-muted">
@@ -141,7 +183,7 @@ export default function SearchPage() {
                       </Link>
                       <button
                         type="button"
-                        onClick={() => toggleJoinCommunity(hive.name)}
+                        onClick={() => toggleJoinCommunity(hive.name, liveHive.isMember)}
                         className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition ${
                           liveHive.isMember
                             ? 'border border-hive-border bg-hive-recessed text-hive-ink'
@@ -177,9 +219,12 @@ export default function SearchPage() {
                         {person.displayName || person.username}
                       </p>
                       <p className="truncate text-xs text-hive-muted">
-                        u/{person.username} ·{' '}
-                        {formatCompact((person.karma?.post || 0) + (person.karma?.comment || 0))}{' '}
-                        nectar
+                        u/{person.username}
+                        {person.karma
+                          ? ` · ${formatCompact(
+                              (person.karma.post || 0) + (person.karma.comment || 0)
+                            )} nectar`
+                          : ''}
                       </p>
                     </div>
                   </Link>

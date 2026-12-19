@@ -1,22 +1,26 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { API_BASE_URL, USE_MOCKS } from '../api/index.js';
+import { socialService } from '../api/socialService.js';
 import HexAvatar from '../components/HexAvatar.jsx';
 import {
+  AlertCircleIcon,
   BeeIcon,
   BookmarkIcon,
   ClockIcon,
-  FlameIcon,
   ImageIcon,
   LinkIcon,
   PlusIcon,
   TrophyIcon,
 } from '../components/Icons.jsx';
+import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
 import PostCard from '../components/PostCard.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
 import { useApiHealth } from '../hooks/useApiHealth.js';
+import { useCursorPagination } from '../hooks/useCursorPagination.js';
 import { formatCompact } from '../utils/formatters.js';
+import { applyPostMutationToList } from '../utils/hiveHelpers.js';
 
 function FeedSkeleton() {
   return (
@@ -40,40 +44,113 @@ function FeedSkeleton() {
 }
 
 export default function HomePage({ mode = 'home' }) {
-  const { posts, communities, loading, savedPostIds, activeUser, toggleJoinCommunity } = useHive();
+  const {
+    communities,
+    savedPostIds,
+    activeUser,
+    isAuthenticated,
+    toggleJoinCommunity,
+    subscribePostEvents,
+  } = useHive();
   const { prefs, updatePrefs } = usePreferences();
   const { loading: healthLoading, health } = useApiHealth();
 
-  const [sort, setSort] = useState(mode === 'popular' ? 'top' : prefs.defaultSort || 'hot');
-  const [selectedHive, setSelectedHive] = useState('all');
+  const defaultSort = mode === 'popular' ? 'top' : prefs.defaultSort === 'top' ? 'top' : 'new';
+  const [sort, setSort] = useState(defaultSort);
+  const [feedScope, setFeedScope] = useState(isAuthenticated ? 'joined' : 'all');
 
-  const joinedNames = useMemo(
-    () => new Set(communities.filter((c) => c.isMember).map((c) => c.name.toLowerCase())),
-    [communities]
+  // Saved posts state (resolved by ID when mode === 'saved')
+  const [savedPosts, setSavedPosts] = useState([]);
+  const [savedLoading, setSavedLoading] = useState(false);
+
+  useEffect(() => {
+    setSort(mode === 'popular' ? 'top' : prefs.defaultSort === 'top' ? 'top' : 'new');
+  }, [mode, prefs.defaultSort]);
+
+  useEffect(() => {
+    if (!isAuthenticated && feedScope === 'joined') {
+      setFeedScope('all');
+    }
+  }, [isAuthenticated, feedScope]);
+
+  const feedFetcher = useCallback(
+    ({ cursor, limit }) => {
+      const params = { sort, limit, ...(cursor ? { cursor } : {}) };
+      if (mode === 'popular' || feedScope === 'all') {
+        return socialService.getPopularPosts(params);
+      }
+      return socialService.getFeed(params);
+    },
+    [mode, feedScope, sort]
   );
 
-  const visiblePosts = useMemo(() => {
-    let list = [...posts];
+  const {
+    items: feedPosts,
+    setItems: setFeedPosts,
+    loading: feedLoading,
+    loadingMore,
+    error: feedError,
+    loadMoreError,
+    hasMore,
+    loadMore,
+    reload,
+  } = useCursorPagination({
+    fetcher: feedFetcher,
+    deps: [mode, feedScope, sort, isAuthenticated],
+    enabled: mode !== 'saved',
+    limit: 20,
+  });
 
-    if (mode === 'saved') {
-      const savedSet = new Set(savedPostIds);
-      list = list.filter((p) => savedSet.has(p._id));
-    } else if (mode === 'home' && selectedHive !== 'all') {
-      list = list.filter((p) => p.community.name.toLowerCase() === selectedHive);
-    } else if (mode === 'home' && joinedNames.size > 0 && selectedHive === 'joined') {
-      list = list.filter((p) => joinedNames.has(p.community.name.toLowerCase()));
+  // Load saved posts when viewing /saved
+  useEffect(() => {
+    if (mode !== 'saved') return undefined;
+    let cancelled = false;
+
+    if (savedPostIds.length === 0) {
+      setSavedPosts([]);
+      setSavedLoading(false);
+      return undefined;
     }
 
+    setSavedLoading(true);
+    Promise.all(savedPostIds.map((id) => socialService.getPost(id).catch(() => null)))
+      .then((responses) => {
+        if (cancelled) return;
+        const resolved = responses
+          .map((res) => res?.data)
+          .filter((post) => post && !post.isDeleted && !post.isRemoved);
+        setSavedPosts(resolved);
+      })
+      .finally(() => {
+        if (!cancelled) setSavedLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, savedPostIds]);
+
+  // Keep visible posts synchronized with mutations (votes, edits, summaries, deletes, mod-removes)
+  useEffect(() => {
+    return subscribePostEvents((event) => {
+      setFeedPosts((prev) => applyPostMutationToList(prev, event));
+      setSavedPosts((prev) => applyPostMutationToList(prev, event));
+    });
+  }, [subscribePostEvents, setFeedPosts]);
+
+  const visibleSavedPosts = useMemo(() => {
+    const list = [...savedPosts];
     if (sort === 'top') {
       list.sort((a, b) => b.score - a.score);
-    } else if (sort === 'hot') {
-      list.sort((a, b) => b.score + b.commentCount * 3 - (a.score + a.commentCount * 3));
     } else {
       list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
-
     return list;
-  }, [posts, mode, savedPostIds, selectedHive, joinedNames, sort]);
+  }, [savedPosts, sort]);
+
+  const visiblePosts = mode === 'saved' ? visibleSavedPosts : feedPosts;
+  const isLoading = mode === 'saved' ? savedLoading : feedLoading;
+  const activeError = mode === 'saved' ? null : feedError;
 
   const trendingHives = useMemo(
     () => [...communities].sort((a, b) => b.memberCount - a.memberCount).slice(0, 5),
@@ -133,31 +210,55 @@ export default function HomePage({ mode = 'home' }) {
         {/* Quick composer bar */}
         {mode !== 'saved' && (
           <div className="flex items-center gap-2.5 rounded-2xl border border-hive-border bg-hive-surface p-3 shadow-hive">
-            <HexAvatar
-              name={activeUser?.displayName || activeUser?.username || 'A'}
-              src={activeUser?.avatarUrl}
-              size="sm"
-            />
-            <Link
-              to="/submit"
-              className="flex-1 rounded-full border border-hive-border bg-hive-recessed/70 px-4 py-2 text-sm text-hive-muted transition hover:border-hive-honey/60 hover:bg-hive-elevated hover:text-hive-ink"
-            >
-              Start a conversation in a hive…
-            </Link>
-            <Link
-              to="/submit?type=image"
-              aria-label="Create image post"
-              className="hidden h-9 w-9 items-center justify-center rounded-xl text-hive-muted transition hover:bg-hive-nectar hover:text-hive-honey sm:flex"
-            >
-              <ImageIcon className="h-[18px] w-[18px]" />
-            </Link>
-            <Link
-              to="/submit?type=link"
-              aria-label="Create link post"
-              className="hidden h-9 w-9 items-center justify-center rounded-xl text-hive-muted transition hover:bg-hive-nectar hover:text-hive-honey sm:flex"
-            >
-              <LinkIcon className="h-[18px] w-[18px]" />
-            </Link>
+            {isAuthenticated ? (
+              <>
+                <HexAvatar
+                  name={activeUser?.displayName || activeUser?.username || 'H'}
+                  src={activeUser?.avatarUrl}
+                  size="sm"
+                />
+                <Link
+                  to="/submit"
+                  className="flex-1 rounded-full border border-hive-border bg-hive-recessed/70 px-4 py-2 text-sm text-hive-muted transition hover:border-hive-honey/60 hover:bg-hive-elevated hover:text-hive-ink"
+                >
+                  Start a conversation in a hive…
+                </Link>
+                <Link
+                  to="/submit?type=image"
+                  aria-label="Create image post"
+                  className="hidden h-9 w-9 items-center justify-center rounded-xl text-hive-muted transition hover:bg-hive-nectar hover:text-hive-honey sm:flex"
+                >
+                  <ImageIcon className="h-[18px] w-[18px]" />
+                </Link>
+                <Link
+                  to="/submit?type=link"
+                  aria-label="Create link post"
+                  className="hidden h-9 w-9 items-center justify-center rounded-xl text-hive-muted transition hover:bg-hive-nectar hover:text-hive-honey sm:flex"
+                >
+                  <LinkIcon className="h-[18px] w-[18px]" />
+                </Link>
+              </>
+            ) : (
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 px-1">
+                <p className="text-xs font-medium text-hive-secondary">
+                  Sign in to publish posts, vote, and personalize your hive feed.
+                </p>
+                <div className="flex items-center gap-2">
+                  <Link
+                    to="/login"
+                    className="rounded-full border border-hive-border px-3.5 py-1.5 text-xs font-bold text-hive-ink transition hover:bg-hive-recessed"
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    to="/signup"
+                    className="rounded-full bg-hive-honey px-3.5 py-1.5 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
+                  >
+                    Join Hive
+                  </Link>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -165,7 +266,6 @@ export default function HomePage({ mode = 'home' }) {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hive-border bg-hive-surface px-3 py-2">
           <div className="flex items-center gap-1" role="tablist" aria-label="Sort posts">
             {[
-              { id: 'hot', label: 'Buzzing', icon: FlameIcon },
               { id: 'new', label: 'New', icon: ClockIcon },
               { id: 'top', label: 'Top', icon: TrophyIcon },
             ].map(({ id, label, icon: Icon }) => (
@@ -187,37 +287,54 @@ export default function HomePage({ mode = 'home' }) {
             ))}
           </div>
 
-          {mode === 'home' && (
+          {mode === 'home' && isAuthenticated && (
             <div className="flex items-center gap-1.5 overflow-x-auto">
               <button
                 type="button"
-                onClick={() => setSelectedHive('all')}
+                onClick={() => setFeedScope('joined')}
                 className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition ${
-                  selectedHive === 'all'
-                    ? 'bg-hive-ink text-hive-surface'
-                    : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
-                }`}
-              >
-                All Hives
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedHive('joined')}
-                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition ${
-                  selectedHive === 'joined'
+                  feedScope === 'joined'
                     ? 'bg-hive-ink text-hive-surface'
                     : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
                 }`}
               >
                 My Hives
               </button>
+              <button
+                type="button"
+                onClick={() => setFeedScope('all')}
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                  feedScope === 'all'
+                    ? 'bg-hive-ink text-hive-surface'
+                    : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
+                }`}
+              >
+                All Hives
+              </button>
             </div>
           )}
         </div>
 
         {/* Feed list */}
-        {loading ? (
+        {isLoading ? (
           <FeedSkeleton />
+        ) : activeError ? (
+          <div className="rounded-2xl border border-red-200 bg-hive-surface px-6 py-10 text-center shadow-hive dark:border-red-900/50">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300">
+              <AlertCircleIcon className="h-6 w-6" />
+            </div>
+            <h2 className="mt-3 text-base font-bold text-hive-ink">Could not load posts</h2>
+            <p className="mx-auto mt-1 max-w-md text-sm text-hive-muted">
+              {activeError.message || 'The API returned an error while loading this feed.'}
+            </p>
+            <button
+              type="button"
+              onClick={reload}
+              className="mt-4 rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
+            >
+              Retry
+            </button>
+          </div>
         ) : visiblePosts.length === 0 ? (
           <div className="rounded-2xl border border-hive-border bg-hive-surface px-6 py-12 text-center shadow-hive">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-hive-nectar text-hive-honey">
@@ -237,10 +354,10 @@ export default function HomePage({ mode = 'home' }) {
             </p>
             <div className="mt-5 flex justify-center gap-2.5">
               <Link
-                to={mode === 'saved' ? '/' : '/submit'}
+                to={mode === 'saved' ? '/' : isAuthenticated ? '/submit' : '/login'}
                 className="rounded-full bg-hive-honey px-4 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
               >
-                {mode === 'saved' ? 'Browse Feed' : 'Create Post'}
+                {mode === 'saved' ? 'Browse Feed' : isAuthenticated ? 'Create Post' : 'Sign In'}
               </Link>
               <Link
                 to="/explore"
@@ -255,6 +372,17 @@ export default function HomePage({ mode = 'home' }) {
             {visiblePosts.map((post) => (
               <PostCard key={post._id} post={post} />
             ))}
+
+            {mode !== 'saved' && (
+              <InfiniteScrollFooter
+                hasMore={hasMore}
+                loading={feedLoading}
+                loadingMore={loadingMore}
+                loadMoreError={loadMoreError}
+                itemCount={visiblePosts.length}
+                onLoadMore={loadMore}
+              />
+            )}
           </div>
         )}
       </section>
@@ -270,9 +398,7 @@ export default function HomePage({ mode = 'home' }) {
               </span>
               <div>
                 <h2 className="text-sm font-extrabold text-hive-ink">Welcome to HivePost</h2>
-                <p className="text-xs text-hive-secondary">
-                  {communities.length} active hives · {posts.length} live threads
-                </p>
+                <p className="text-xs text-hive-secondary">{communities.length} active hives</p>
               </div>
             </div>
           </div>
@@ -283,11 +409,11 @@ export default function HomePage({ mode = 'home' }) {
             </p>
             <div className="grid grid-cols-2 gap-2">
               <Link
-                to="/submit"
+                to={isAuthenticated ? '/submit' : '/login'}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-hive-honey px-3 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
               >
                 <PlusIcon className="h-3.5 w-3.5" />
-                <span>New Post</span>
+                <span>{isAuthenticated ? 'New Post' : 'Sign In'}</span>
               </Link>
               <Link
                 to="/explore?create=1"
@@ -307,35 +433,44 @@ export default function HomePage({ mode = 'home' }) {
               See all
             </Link>
           </div>
-          <ul className="space-y-2.5">
-            {trendingHives.map((hive) => (
-              <li key={hive._id} className="flex items-center justify-between gap-2.5">
-                <Link
-                  to={`/h/${hive.name}`}
-                  className="flex min-w-0 items-center gap-2.5 transition hover:opacity-85"
-                >
-                  <HexAvatar name={hive.name} size="sm" accent={hive.accentColor} />
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-hive-ink">h/{hive.name}</p>
-                    <p className="tabular-nums text-[11px] text-hive-muted">
-                      {formatCompact(hive.memberCount)} members
-                    </p>
-                  </div>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => toggleJoinCommunity(hive.name)}
-                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition ${
-                    hive.isMember
-                      ? 'border border-hive-border bg-hive-recessed text-hive-ink hover:border-hive-honey hover:text-hive-honey'
-                      : 'bg-hive-honey text-[#FFFDF8] hover:bg-hive-honeyHover dark:text-[#1F170E]'
-                  }`}
-                >
-                  {hive.isMember ? 'Joined' : 'Join'}
-                </button>
-              </li>
-            ))}
-          </ul>
+          {trendingHives.length === 0 ? (
+            <p className="text-xs text-hive-muted">No communities available yet.</p>
+          ) : (
+            <ul className="space-y-2.5">
+              {trendingHives.map((hive) => (
+                <li key={hive._id} className="flex items-center justify-between gap-2.5">
+                  <Link
+                    to={`/h/${hive.name}`}
+                    className="flex min-w-0 items-center gap-2.5 transition hover:opacity-85"
+                  >
+                    <HexAvatar
+                      name={hive.name}
+                      src={hive.iconUrl}
+                      size="sm"
+                      accent={hive.accentColor}
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-hive-ink">h/{hive.name}</p>
+                      <p className="tabular-nums text-[11px] text-hive-muted">
+                        {formatCompact(hive.memberCount)} members
+                      </p>
+                    </div>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => toggleJoinCommunity(hive.name, hive.isMember)}
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition ${
+                      hive.isMember
+                        ? 'border border-hive-border bg-hive-recessed text-hive-ink hover:border-hive-honey hover:text-hive-honey'
+                        : 'bg-hive-honey text-[#FFFDF8] hover:bg-hive-honeyHover dark:text-[#1F170E]'
+                    }`}
+                  >
+                    {hive.isMember ? 'Joined' : 'Join'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {/* Subtle API connection footer */}
@@ -344,14 +479,20 @@ export default function HomePage({ mode = 'home' }) {
             <span className="flex items-center gap-2 font-semibold text-hive-secondary">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  healthLoading ? 'bg-hive-amber' : health ? 'bg-emerald-500' : 'bg-hive-honey'
+                  healthLoading
+                    ? 'bg-hive-amber'
+                    : USE_MOCKS
+                      ? 'bg-hive-honey'
+                      : health
+                        ? 'bg-emerald-500'
+                        : 'bg-red-500'
                 }`}
               />
               {USE_MOCKS
                 ? 'Mock Hive Adapter'
                 : health
                   ? 'Express API Connected'
-                  : 'Local Preview Mode'}
+                  : 'Express API Offline'}
             </span>
             <a
               href={`${API_BASE_URL}/docs`}
