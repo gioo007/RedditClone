@@ -55,19 +55,43 @@ export function parsePaginationParams(query = {}) {
   return { limit: rawLimit, cursor: decodedCursor };
 }
 
+const SORT_FIELD_MAP = {
+  new: { field: 'createdAt', type: 'date' },
+  top: { field: 'score', type: 'number' },
+  members: { field: 'memberCount', type: 'number' },
+};
+
 /**
- * Build MongoDB sort object and cursor `$or` filter for `new` (`createdAt`) or `top` (`score`).
+ * Build MongoDB sort object and cursor `$or` filter for `new` (`createdAt`),
+ * `top` (`score`), or `members` (`memberCount`).
  */
 export function buildCursorSortAndFilter({ sort = 'new', cursor = null } = {}) {
-  const isTop = sort === 'top';
-  const sortField = isTop ? 'score' : 'createdAt';
+  const sortConfig = SORT_FIELD_MAP[sort] || SORT_FIELD_MAP.new;
+  const sortField = sortConfig.field;
   const sortSpec = { [sortField]: -1, _id: -1 };
 
   if (!cursor) {
-    return { sortSpec, cursorFilter: {} };
+    return { sortSpec, cursorFilter: {}, sortField };
   }
 
-  const primaryValue = isTop ? Number(cursor.v) : new Date(Number(cursor.v));
+  const numericValue = Number(cursor.v);
+  if (!Number.isFinite(numericValue)) {
+    throw ApiError.badRequest('Invalid pagination cursor', [
+      { field: 'cursor', message: 'Cursor sort value is invalid' },
+    ]);
+  }
+
+  let primaryValue = numericValue;
+  if (sortConfig.type === 'date') {
+    const parsedDate = new Date(numericValue);
+    if (Number.isNaN(parsedDate.getTime())) {
+      throw ApiError.badRequest('Invalid pagination cursor', [
+        { field: 'cursor', message: 'Cursor timestamp is invalid' },
+      ]);
+    }
+    primaryValue = parsedDate;
+  }
+
   const cursorObjectId = new mongoose.Types.ObjectId(cursor.id);
 
   const cursorFilter = {
@@ -77,5 +101,5 @@ export function buildCursorSortAndFilter({ sort = 'new', cursor = null } = {}) {
     ],
   };
 
-  return { sortSpec, cursorFilter };
+  return { sortSpec, cursorFilter, sortField };
 }

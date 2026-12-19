@@ -1,5 +1,12 @@
+import { env } from '../config/env.js';
 import { Community, Post } from '../models/index.js';
 import { ApiError } from '../utils/ApiError.js';
+import {
+  buildCursorSortAndFilter,
+  encodeCursor,
+  parsePaginationParams,
+} from '../utils/pagination.js';
+import { generatePostSummary } from './ai.service.js';
 import { getUserVotesMap } from './vote.service.js';
 
 const AUTHOR_SELECT = '_id username displayName avatarUrl';
@@ -87,6 +94,59 @@ async function getViewerVote(viewerId, postId) {
     targetIds: [postId],
   });
   return votesMap.get(String(postId)) || 0;
+}
+
+export async function listPaginatedPosts({
+  filter = {},
+  sort = 'new',
+  cursor = null,
+  limit = 20,
+  viewerId = null,
+} = {}) {
+  const { limit: parsedLimit, cursor: decodedCursor } = parsePaginationParams({ cursor, limit });
+  const { sortSpec, cursorFilter, sortField } = buildCursorSortAndFilter({
+    sort,
+    cursor: decodedCursor,
+  });
+
+  const docs = await Post.find({
+    ...filter,
+    isDeleted: false,
+    isRemoved: false,
+    ...cursorFilter,
+  })
+    .sort(sortSpec)
+    .limit(parsedLimit + 1)
+    .populate('author', AUTHOR_SELECT)
+    .populate('community', COMMUNITY_SELECT)
+    .lean();
+
+  const hasMore = docs.length > parsedLimit;
+  const items = docs.slice(0, parsedLimit);
+
+  const votesMap =
+    viewerId && items.length > 0
+      ? await getUserVotesMap({
+          userId: viewerId,
+          targetType: 'Post',
+          targetIds: items.map((doc) => doc._id),
+        })
+      : new Map();
+
+  const data = items.map((doc) => formatPostDto(doc, votesMap.get(String(doc._id)) ?? 0));
+
+  const last = items[items.length - 1];
+  const nextCursor =
+    hasMore && last ? encodeCursor({ value: last[sortField], id: last._id }) : null;
+
+  return {
+    data,
+    pagination: {
+      nextCursor,
+      hasMore,
+      limit: parsedLimit,
+    },
+  };
 }
 
 export async function createPost({
@@ -268,4 +328,83 @@ export async function moderateRemovePost({ postId, moderatorId, reason = null })
 
   const userVote = await getViewerVote(moderatorId, post._id);
   return formatPostDto(post, userVote);
+}
+
+export async function summarizePost({ postId }) {
+  const post = await Post.findById(postId).populate('community', COMMUNITY_SELECT).lean();
+
+  if (!post) {
+    throw ApiError.notFound('Post not found');
+  }
+
+  if (post.isDeleted || post.isRemoved) {
+    throw ApiError.badRequest('Cannot summarize a deleted or removed post');
+  }
+
+  if (post.aiSummary?.text) {
+    return {
+      postId: String(post._id),
+      summary: post.aiSummary.text,
+      model: post.aiSummary.model || env.aiModel,
+      generatedAt: post.aiSummary.generatedAt,
+      cached: true,
+    };
+  }
+
+  const trimmedTitle = (post.title || '').trim();
+  const trimmedContent = (post.content || '').trim();
+  const trimmedLinkUrl = (post.linkUrl || '').trim();
+  const trimmedImageUrl = (post.imageUrl || '').trim();
+
+  if (post.type === 'text' && !trimmedContent) {
+    throw ApiError.badRequest('Post has no body text to summarize', [
+      { field: 'content', message: 'Text post content is empty' },
+    ]);
+  }
+
+  if (post.type === 'link' && !trimmedLinkUrl && !trimmedContent) {
+    throw ApiError.badRequest('Post has no link or body content to summarize');
+  }
+
+  if (post.type === 'image' && !trimmedImageUrl && !trimmedContent) {
+    throw ApiError.badRequest('Post has no image or body content to summarize');
+  }
+
+  const generated = await generatePostSummary({
+    title: trimmedTitle,
+    type: post.type,
+    content: trimmedContent,
+    linkUrl: trimmedLinkUrl,
+    imageUrl: trimmedImageUrl,
+    communityName: post.community?.name || '',
+  });
+
+  const summaryText = typeof generated?.text === 'string' ? generated.text.trim() : '';
+  if (!summaryText) {
+    throw ApiError.aiServiceError('AI summarization service returned an empty summary');
+  }
+
+  const model = generated.model || env.aiModel;
+  const generatedAt = new Date();
+
+  await Post.updateOne(
+    { _id: post._id },
+    {
+      $set: {
+        aiSummary: {
+          text: summaryText,
+          generatedAt,
+          model,
+        },
+      },
+    }
+  );
+
+  return {
+    postId: String(post._id),
+    summary: summaryText,
+    model,
+    generatedAt,
+    cached: false,
+  };
 }

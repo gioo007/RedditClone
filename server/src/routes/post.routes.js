@@ -1,14 +1,17 @@
 import { Router } from 'express';
+import { getGlobalPostsHandler } from '../controllers/feed.controller.js';
 import {
   createPostHandler,
   deletePostHandler,
   getPostByIdHandler,
   loadPostCommunity,
   removePostHandler,
+  summarizePostHandler,
   updatePostHandler,
 } from '../controllers/post.controller.js';
 import { optionalAuth, requireAuth, requireModerator } from '../schemas/middleware/auth.js';
-import { validate } from '../schemas/middleware/validate.js';
+import { aiSummaryRateLimiter } from '../schemas/middleware/rateLimit.js';
+import { postSortQuerySchema, validate } from '../schemas/middleware/validate.js';
 import {
   communityNameParamSchema,
   createPostBodySchema,
@@ -18,6 +21,8 @@ import {
 } from '../schemas/validators/post.validator.js';
 
 const router = Router();
+
+router.get('/', optionalAuth, validate({ query: postSortQuerySchema }), getGlobalPostsHandler);
 
 router.get('/:id', optionalAuth, validate({ params: postIdParamSchema }), getPostByIdHandler);
 
@@ -37,6 +42,14 @@ router.post(
   loadPostCommunity,
   requireModerator,
   removePostHandler
+);
+
+router.post(
+  '/:id/summary',
+  requireAuth,
+  validate({ params: postIdParamSchema }),
+  aiSummaryRateLimiter,
+  summarizePostHandler
 );
 
 export const communityPostRoutes = Router();
