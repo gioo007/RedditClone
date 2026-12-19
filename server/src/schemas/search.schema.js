@@ -1,4 +1,4 @@
-import { cursorPaginationQuerySchema, z } from '../middleware/validate.js';
+import { cursorPaginationQuerySchema, z } from './middleware/validate.js';
 
 export const searchQuerySchema = cursorPaginationQuerySchema.extend({
   q: z

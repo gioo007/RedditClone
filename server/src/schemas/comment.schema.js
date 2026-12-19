@@ -1,4 +1,4 @@
-import { idParamSchema, objectIdSchema, voteBodySchema, z } from '../middleware/validate.js';
+import { idParamSchema, objectIdSchema, voteBodySchema, z } from './middleware/validate.js';
 
 export const commentIdParamSchema = idParamSchema;
 export const postIdParamSchema = idParamSchema;

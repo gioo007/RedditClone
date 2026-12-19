@@ -1,34 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import api from '../api/index.js';
-import { useAuth } from '../context/AuthContext.jsx';
+import { socialService } from '../api/socialService.js';
+import HexAvatar from '../components/HexAvatar.jsx';
+import { SearchIcon } from '../components/Icons.jsx';
+import PostCard from '../components/PostCard.jsx';
+import { useHive } from '../context/HiveContext.jsx';
+import { formatCompact } from '../utils/formatters.js';
 
-const TABS = [
-  { id: 'all', label: 'All' },
-  { id: 'communities', label: 'Communities' },
-  { id: 'users', label: 'Users' },
-];
+const VALID_TABS = new Set(['all', 'posts', 'communities', 'users']);
 
 export default function SearchPage() {
-  const { isAuthenticated } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const q = (searchParams.get('q') || '').trim();
+  const initialQuery = (searchParams.get('q') || '').trim();
   const rawType = searchParams.get('type') || 'all';
-  const type = TABS.some((t) => t.id === rawType) ? rawType : 'all';
+  const tab = VALID_TABS.has(rawType) ? rawType : 'all';
 
-  const [communities, setCommunities] = useState([]);
-  const [users, setUsers] = useState([]);
+  const { toggleJoinCommunity, communities: storeCommunities } = useHive();
+
+  const [inputValue, setInputValue] = useState(initialQuery);
+  const [results, setResults] = useState({ posts: [], communities: [], users: [] });
   const [pagination, setPagination] = useState({ nextCursor: null, hasMore: false, limit: 20 });
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState('');
-  const [joiningName, setJoiningName] = useState('');
+
+  const apiType = tab === 'communities' || tab === 'users' ? tab : 'all';
 
   const runSearch = useCallback(
     async ({ cursor = null, append = false, signal } = {}) => {
-      if (!q) {
-        setCommunities([]);
-        setUsers([]);
+      if (!initialQuery) {
+        setResults({ posts: [], communities: [], users: [] });
         setPagination({ nextCursor: null, hasMore: false, limit: 20 });
         return;
       }
@@ -37,29 +37,37 @@ export default function SearchPage() {
         setLoadingMore(true);
       } else {
         setLoading(true);
-        setError('');
       }
 
       try {
-        const res = await api.search.query(
-          { q, type, limit: 20, ...(cursor ? { cursor } : {}) },
+        const res = await socialService.search(
+          { q: initialQuery, type: apiType, limit: 20, ...(cursor ? { cursor } : {}) },
           { signal }
         );
-        const nextCommunities = res.data?.communities || [];
-        const nextUsers = res.data?.users || [];
+        if (signal?.aborted) return;
+        const data = res?.data || {};
+        const nextPosts = data.posts || [];
+        const nextCommunities = data.communities || [];
+        const nextUsers = data.users || [];
 
         if (append) {
-          setCommunities((prev) => [...prev, ...nextCommunities]);
-          setUsers((prev) => [...prev, ...nextUsers]);
+          setResults((prev) => ({
+            posts: [...prev.posts, ...nextPosts],
+            communities: [...prev.communities, ...nextCommunities],
+            users: [...prev.users, ...nextUsers],
+          }));
         } else {
-          setCommunities(nextCommunities);
-          setUsers(nextUsers);
+          setResults({
+            posts: nextPosts,
+            communities: nextCommunities,
+            users: nextUsers,
+          });
         }
-
-        setPagination(res.pagination || { nextCursor: null, hasMore: false, limit: 20 });
+        setPagination(res?.pagination || { nextCursor: null, hasMore: false, limit: 20 });
       } catch (err) {
-        if (err?.name === 'AbortError') return;
-        setError(err?.message || 'Search failed');
+        if (err?.name !== 'AbortError') {
+          if (!append) setResults({ posts: [], communities: [], users: [] });
+        }
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
@@ -67,234 +75,204 @@ export default function SearchPage() {
         }
       }
     },
-    [q, type]
+    [initialQuery, apiType]
   );
 
   useEffect(() => {
+    setInputValue(initialQuery);
     const controller = new AbortController();
     runSearch({ signal: controller.signal });
     return () => controller.abort();
-  }, [runSearch]);
+  }, [initialQuery, runSearch]);
 
-  function handleTabChange(nextType) {
-    setSearchParams(q ? { q, type: nextType } : { type: nextType });
-  }
-
-  async function handleToggleMembership(community) {
-    if (!isAuthenticated || joiningName) return;
-    setJoiningName(community.name);
-    try {
-      const res = community.isMember
-        ? await api.communities.leave(community.name)
-        : await api.communities.join(community.name);
-      const updated = res.data;
-      setCommunities((prev) =>
-        prev.map((c) =>
-          c._id === community._id
-            ? {
-                ...c,
-                isMember: updated?.isMember ?? !community.isMember,
-                memberCount:
-                  updated?.memberCount ??
-                  Math.max(0, community.memberCount + (community.isMember ? -1 : 1)),
-              }
-            : c
-        )
-      );
-    } catch (err) {
-      setError(err?.message || 'Could not update community membership');
-    } finally {
-      setJoiningName('');
+  function handleSubmit(event) {
+    event.preventDefault();
+    const cleaned = inputValue.trim();
+    if (!cleaned) {
+      setSearchParams({});
+    } else {
+      setSearchParams({ q: cleaned, type: tab });
     }
   }
 
-  const showCommunities = type === 'all' || type === 'communities';
-  const showUsers = type === 'all' || type === 'users';
-  const isEmpty =
-    !loading &&
-    !error &&
-    q &&
-    (!showCommunities || communities.length === 0) &&
-    (!showUsers || users.length === 0);
+  function handleTabChange(nextTab) {
+    if (initialQuery) {
+      setSearchParams({ q: initialQuery, type: nextTab });
+    } else {
+      setSearchParams({ type: nextTab });
+    }
+  }
+
+  const totalCount = results.posts.length + results.communities.length + results.users.length;
 
   return (
-    <main className="mx-auto max-w-4xl space-y-4 px-4 py-6">
-      <div>
-        <h1 className="text-lg font-bold text-reddit-ink">
-          {q ? (
-            <>
-              Search results for <span className="text-reddit-orange">&ldquo;{q}&rdquo;</span>
-            </>
-          ) : (
-            'Search'
-          )}
-        </h1>
-      </div>
+    <main className="mx-auto max-w-4xl space-y-5">
+      <form onSubmit={handleSubmit} className="relative">
+        <SearchIcon className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-hive-muted" />
+        <input
+          type="search"
+          value={inputValue}
+          onChange={(e) => setInputValue(e.target.value)}
+          placeholder="Search hives, threads, or people…"
+          className="h-12 w-full rounded-2xl border border-hive-border bg-hive-surface pl-11 pr-24 text-sm font-medium text-hive-ink shadow-hive placeholder:text-hive-muted focus:border-hive-honey focus:outline-none"
+        />
+        <button
+          type="submit"
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl bg-hive-honey px-4 py-1.5 text-xs font-bold text-[#FFFDF8] hover:bg-hive-honeyHover dark:text-[#1F170E]"
+        >
+          Search
+        </button>
+      </form>
 
-      <div className="flex gap-2 border-b border-reddit-border pb-2" role="tablist">
-        {TABS.map((tab) => {
-          const active = tab.id === type;
-          return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1 rounded-xl border border-hive-border bg-hive-surface p-1">
+          {[
+            { id: 'all', label: `All (${totalCount})` },
+            { id: 'posts', label: `Posts (${results.posts.length})` },
+            { id: 'communities', label: `Hives (${results.communities.length})` },
+            { id: 'users', label: `People (${results.users.length})` },
+          ].map((item) => (
             <button
-              key={tab.id}
+              key={item.id}
               type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => handleTabChange(tab.id)}
-              className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
-                active
-                  ? 'bg-reddit-ink text-white'
-                  : 'bg-reddit-surface text-reddit-muted hover:bg-zinc-200 hover:text-reddit-ink'
+              onClick={() => handleTabChange(item.id)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                tab === item.id
+                  ? 'bg-hive-nectar text-hive-honey'
+                  : 'text-hive-muted hover:text-hive-ink'
               }`}
             >
-              {tab.label}
+              {item.label}
             </button>
-          );
-        })}
-      </div>
-
-      {!q && (
-        <div className="rounded border border-reddit-border bg-reddit-surface p-8 text-center text-sm text-reddit-muted">
-          Type a query in the search bar above to find communities and users.
-        </div>
-      )}
-
-      {loading && (
-        <div className="space-y-3">
-          {[1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="h-16 animate-pulse rounded border border-reddit-border bg-reddit-surface p-4"
-            />
           ))}
         </div>
-      )}
 
-      {!loading && error && (
-        <div className="rounded border border-red-200 bg-red-50 p-4 text-xs text-red-700">
-          {error}{' '}
-          <button type="button" onClick={() => runSearch()} className="font-bold underline">
-            Retry
-          </button>
+        {initialQuery && (
+          <p className="text-xs text-hive-muted">
+            Showing results for{' '}
+            <span className="font-bold text-hive-ink">&ldquo;{initialQuery}&rdquo;</span>
+          </p>
+        )}
+      </div>
+
+      {!initialQuery ? (
+        <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
+          <h2 className="text-base font-bold text-hive-ink">Search HivePost</h2>
+          <p className="mt-1 text-sm text-hive-muted">
+            Enter a keyword above to find hives, people, or threads.
+          </p>
         </div>
-      )}
-
-      {isEmpty && (
-        <div className="rounded border border-reddit-border bg-reddit-surface p-8 text-center text-sm text-reddit-muted">
-          No matching {type === 'all' ? 'communities or users' : type} found for &ldquo;{q}&rdquo;.
+      ) : loading ? (
+        <div className="animate-pulse space-y-3">
+          <div className="h-24 rounded-2xl bg-hive-surface" />
+          <div className="h-24 rounded-2xl bg-hive-surface" />
         </div>
-      )}
-
-      {!loading && showCommunities && communities.length > 0 && (
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wide text-reddit-muted">
-              Communities
-            </h2>
-            {type === 'all' && communities.length >= pagination.limit && (
-              <button
-                type="button"
-                onClick={() => handleTabChange('communities')}
-                className="text-xs font-semibold text-reddit-blue hover:underline"
-              >
-                See all communities →
-              </button>
-            )}
-          </div>
-          <div className="divide-y divide-reddit-border rounded border border-reddit-border bg-reddit-surface">
-            {communities.map((community) => (
-              <div key={community._id} className="flex items-center justify-between gap-4 p-4">
-                <Link to={`/r/${community.name}`} className="flex min-w-0 flex-1 items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-reddit-orange text-xs font-extrabold text-white">
-                    r/
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-reddit-ink hover:underline">
-                        r/{community.name}
-                      </span>
-                      <span className="text-xs text-reddit-muted">
-                        • {community.memberCount.toLocaleString()} members
-                      </span>
-                    </div>
-                    {community.description && (
-                      <p className="mt-0.5 line-clamp-2 text-xs text-zinc-600">
-                        {community.description}
-                      </p>
-                    )}
-                  </div>
-                </Link>
-
-                {isAuthenticated && (
-                  <button
-                    type="button"
-                    disabled={joiningName === community.name}
-                    onClick={() => handleToggleMembership(community)}
-                    className={`shrink-0 rounded-full px-4 py-1 text-xs font-bold transition disabled:opacity-50 ${
-                      community.isMember
-                        ? 'border border-reddit-blue text-reddit-blue hover:bg-blue-50'
-                        : 'bg-reddit-blue text-white hover:bg-reddit-blueHover'
-                    }`}
-                  >
-                    {joiningName === community.name
-                      ? '...'
-                      : community.isMember
-                        ? 'Joined'
-                        : 'Join'}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {!loading && showUsers && users.length > 0 && (
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wide text-reddit-muted">Users</h2>
-            {type === 'all' && users.length >= pagination.limit && (
-              <button
-                type="button"
-                onClick={() => handleTabChange('users')}
-                className="text-xs font-semibold text-reddit-blue hover:underline"
-              >
-                See all users →
-              </button>
-            )}
-          </div>
-          <div className="divide-y divide-reddit-border rounded border border-reddit-border bg-reddit-surface">
-            {users.map((user) => (
-              <Link
-                key={user._id}
-                to={`/u/${user.username}`}
-                className="flex items-center gap-3 p-4 hover:bg-zinc-50"
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-reddit-blue text-xs font-extrabold text-white">
-                  u/
-                </span>
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-bold text-reddit-ink">u/{user.username}</div>
-                  {user.displayName && (
-                    <div className="truncate text-xs text-reddit-muted">{user.displayName}</div>
-                  )}
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {!loading && pagination.hasMore && pagination.nextCursor && (
-        <div className="flex justify-center pt-2">
-          <button
-            type="button"
-            disabled={loadingMore}
-            onClick={() => runSearch({ cursor: pagination.nextCursor, append: true })}
-            className="rounded-full border border-reddit-blue bg-reddit-surface px-5 py-1.5 text-xs font-bold text-reddit-blue transition hover:bg-blue-50 disabled:opacity-50"
+      ) : totalCount === 0 ? (
+        <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
+          <h2 className="text-base font-bold text-hive-ink">No matches found</h2>
+          <p className="mt-1 text-sm text-hive-muted">
+            Try a different keyword or browse active hives in Explore.
+          </p>
+          <Link
+            to="/explore"
+            className="mt-4 inline-block rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] dark:text-[#1F170E]"
           >
-            {loadingMore ? 'Loading...' : 'Load more'}
-          </button>
+            Explore Hives
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {(tab === 'all' || tab === 'communities') && results.communities.length > 0 && (
+            <section className="space-y-2.5">
+              <h2 className="text-sm font-extrabold text-hive-ink">Hives</h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {results.communities.map((hive) => {
+                  const liveHive = storeCommunities.find((c) => c.name === hive.name) || hive;
+                  return (
+                    <div
+                      key={hive._id}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-hive-border bg-hive-surface p-3.5 shadow-hive"
+                    >
+                      <Link to={`/h/${hive.name}`} className="flex min-w-0 items-center gap-3">
+                        <HexAvatar name={hive.name} size="sm" />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-hive-ink">h/{hive.name}</p>
+                          <p className="truncate text-xs text-hive-muted">
+                            {formatCompact(liveHive.memberCount)} members · {hive.title}
+                          </p>
+                        </div>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => toggleJoinCommunity(hive.name)}
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition ${
+                          liveHive.isMember
+                            ? 'border border-hive-border bg-hive-recessed text-hive-ink'
+                            : 'bg-hive-honey text-[#FFFDF8] dark:text-[#1F170E]'
+                        }`}
+                      >
+                        {liveHive.isMember ? 'Joined' : 'Join'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {(tab === 'all' || tab === 'users') && results.users.length > 0 && (
+            <section className="space-y-2.5">
+              <h2 className="text-sm font-extrabold text-hive-ink">People</h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {results.users.map((person) => (
+                  <Link
+                    key={person._id}
+                    to={`/u/${person.username}`}
+                    className="flex items-center gap-3 rounded-2xl border border-hive-border bg-hive-surface p-3.5 shadow-hive transition hover:border-hive-borderStrong"
+                  >
+                    <HexAvatar
+                      name={person.displayName || person.username}
+                      src={person.avatarUrl}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-hive-ink">
+                        {person.displayName || person.username}
+                      </p>
+                      <p className="truncate text-xs text-hive-muted">
+                        u/{person.username}
+                        {person.karma
+                          ? ` · ${formatCompact((person.karma.post || 0) + (person.karma.comment || 0))} nectar`
+                          : ''}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {(tab === 'all' || tab === 'posts') && results.posts.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-extrabold text-hive-ink">Posts</h2>
+              {results.posts.map((post) => (
+                <PostCard key={post._id} post={post} />
+              ))}
+            </section>
+          )}
+
+          {pagination.hasMore && pagination.nextCursor && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => runSearch({ cursor: pagination.nextCursor, append: true })}
+                className="rounded-full border border-hive-honey bg-hive-surface px-5 py-2 text-xs font-bold text-hive-honey transition hover:bg-hive-nectarSoft disabled:opacity-50"
+              >
+                {loadingMore ? 'Loading…' : 'Load more'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </main>

@@ -3,16 +3,15 @@ import { after, before, describe, it } from 'node:test';
 import mongoose from 'mongoose';
 
 import { createApp } from '../src/app.js';
-import { requireAuth } from '../src/middleware/auth.js';
+import { requireAuth } from '../src/schemas/middleware/auth.js';
 import {
   idParamSchema,
   postSortQuerySchema,
   validate,
   voteBodySchema,
   z,
-} from '../src/middleware/validate.js';
+} from '../src/schemas/middleware/validate.js';
 import { Comment, Community, Membership, Post, User, Vote } from '../src/models/index.js';
-import { castPostVote, resetInMemoryVotes } from '../src/services/vote.service.js';
 import { asyncHandler } from '../src/utils/asyncHandler.js';
 import { decodeCursor, encodeCursor } from '../src/utils/pagination.js';
 
@@ -103,7 +102,7 @@ describe('Phase 0 Backend Foundation', () => {
     assert.equal(body.error.code, 'NOT_FOUND');
   });
 
-  it('Stub requireAuth rejects unauthenticated calls and honors x-dev-user-id in non-prod', async () => {
+  it('requireAuth rejects unauthenticated calls and development identity headers', async () => {
     const unauth = await fetch(`${baseUrl}/api/_test-auth`);
     assert.equal(unauth.status, 401);
 
@@ -111,10 +110,12 @@ describe('Phase 0 Backend Foundation', () => {
     const authed = await fetch(`${baseUrl}/api/_test-auth`, {
       headers: { 'x-dev-user-id': fakeId, 'x-dev-username': 'member_c' },
     });
-    assert.equal(authed.status, 200);
-    const body = await authed.json();
-    assert.equal(body.data._id, fakeId);
-    assert.equal(body.data.username, 'member_c');
+    assert.equal(authed.status, 401);
+  });
+
+  it('POST /api/auth/refresh rejects missing refresh credentials', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/refresh`, { method: 'POST' });
+    assert.equal(res.status, 401);
   });
 
   it('Cursor pagination helper encodes and decodes compound cursors cleanly', () => {
@@ -124,28 +125,7 @@ describe('Phase 0 Backend Foundation', () => {
     assert.deepEqual(decoded, { v: 42, id });
   });
 
-  it('In-memory voting stand-in computes accurate deltas for up, switch, and unvote', async () => {
-    resetInMemoryVotes();
-    const userId = new mongoose.Types.ObjectId().toString();
-    const postId = new mongoose.Types.ObjectId().toString();
-
-    const up = await castPostVote(userId, postId, 1);
-    assert.equal(up.score, 1);
-    assert.equal(up.upvoteCount, 1);
-    assert.equal(up.downvoteCount, 0);
-
-    const switched = await castPostVote(userId, postId, -1);
-    assert.equal(switched.score, -1);
-    assert.equal(switched.upvoteCount, 0);
-    assert.equal(switched.downvoteCount, 1);
-
-    const cleared = await castPostVote(userId, postId, 0);
-    assert.equal(cleared.score, 0);
-    assert.equal(cleared.upvoteCount, 0);
-    assert.equal(cleared.downvoteCount, 0);
-  });
-
-  it('All 6 Mongoose schema skeletons validate required fields and relationships', () => {
+  it('All Mongoose schema skeletons validate required fields and relationships', () => {
     const user = new User({
       username: 'alice_dev',
       email: 'alice@example.com',

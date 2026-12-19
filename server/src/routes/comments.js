@@ -4,11 +4,10 @@ import {
   moderatorRemoveComment,
   patchComment,
   postComment,
-  putCommentVote,
   removeOwnComment,
 } from '../controllers/commentController.js';
-import { optionalAuth, requireAuth } from '../middleware/auth.js';
-import { validate } from '../middleware/validate.js';
+import { optionalAuth, requireAuth } from '../schemas/middleware/auth.js';
+import { validate } from '../schemas/middleware/validate.js';
 import {
   commentIdParamSchema,
   createCommentBodySchema,
@@ -16,7 +15,6 @@ import {
   postIdParamSchema,
   removeCommentBodySchema,
   updateCommentBodySchema,
-  voteCommentBodySchema,
 } from '../schemas/comment.schema.js';
 
 /**
@@ -57,13 +55,6 @@ router.post(
   requireAuth,
   validate({ params: commentIdParamSchema, body: removeCommentBodySchema }),
   moderatorRemoveComment
-);
-
-router.put(
-  '/:id/vote',
-  requireAuth,
-  validate({ params: commentIdParamSchema, body: voteCommentBodySchema }),
-  putCommentVote
 );
 
 export default router;

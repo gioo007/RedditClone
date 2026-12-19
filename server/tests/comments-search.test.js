@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { createApp } from '../src/app.js';
+import {
+  createCommentBodySchema,
+  voteCommentBodySchema,
+} from '../src/schemas/comment.schema.js';
 import { formatComment } from '../src/services/commentService.js';
 import { escapeRegex } from '../src/services/searchService.js';
 import { encodeCursor } from '../src/utils/pagination.js';
@@ -74,7 +78,7 @@ describe('Comments & Search Backend Routes and Helpers', () => {
     assert.equal(badSort.status, 400);
   });
 
-  it('POST /api/posts/:id/comments requires auth and validates body', async () => {
+  it('POST /api/posts/:id/comments requires auth and validates body schema', async () => {
     const unauth = await fetch(`${baseUrl}/api/posts/${VALID_ID}/comments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -82,15 +86,18 @@ describe('Comments & Search Backend Routes and Helpers', () => {
     });
     assert.equal(unauth.status, 401);
 
-    const empty = await fetch(`${baseUrl}/api/posts/${VALID_ID}/comments`, {
+    const badToken = await fetch(`${baseUrl}/api/posts/${VALID_ID}/comments`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-dev-user-id': VALID_ID,
+        Authorization: 'Bearer invalid.jwt.token',
       },
-      body: JSON.stringify({ content: '   ' }),
+      body: JSON.stringify({ content: 'Hi' }),
     });
-    assert.equal(empty.status, 400);
+    assert.equal(badToken.status, 401);
+
+    const parsedEmpty = createCommentBodySchema.safeParse({ content: '   ' });
+    assert.equal(parsedEmpty.success, false);
   });
 
   it('PUT /api/comments/:id/vote requires auth and rejects out-of-range values', async () => {
@@ -101,15 +108,8 @@ describe('Comments & Search Backend Routes and Helpers', () => {
     });
     assert.equal(unauth.status, 401);
 
-    const invalid = await fetch(`${baseUrl}/api/comments/${VALID_ID}/vote`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-dev-user-id': VALID_ID,
-      },
-      body: JSON.stringify({ value: 2 }),
-    });
-    assert.equal(invalid.status, 400);
+    const parsedInvalid = voteCommentBodySchema.safeParse({ value: 2 });
+    assert.equal(parsedInvalid.success, false);
   });
 
   it('GET /api/search validates q, type, limit, and cursor', async () => {
