@@ -29,24 +29,38 @@ export class ApiClientError extends Error {
   }
 }
 
-function buildUrl(path, params) {
-  const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  const baseUrl = API_BASE_URL.endsWith('/') ? API_BASE_URL.slice(0, -1) : API_BASE_URL;
-  const url = new URL(`${baseUrl}${cleanPath}`, window.location.origin);
+function buildSearchParams(params) {
+  const sp = new URLSearchParams();
   if (params) {
     Object.entries(params).forEach(([key, val]) => {
       if (val !== undefined && val !== null && val !== '') {
-        url.searchParams.set(key, String(val));
+        sp.set(key, String(val));
       }
     });
   }
+  return sp;
+}
+
+function buildUrl(path, params) {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const baseUrl = API_BASE_URL.endsWith('/') ? API_BASE_URL.slice(0, -1) : API_BASE_URL;
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+  const url = new URL(`${baseUrl}${cleanPath}`, origin);
+  const sp = buildSearchParams(params);
+  sp.forEach((val, key) => url.searchParams.set(key, val));
   return url.toString();
 }
 
-export async function apiRequest(path, { method = 'GET', params, body, headers = {} } = {}) {
+export async function apiRequest(
+  path,
+  { method = 'GET', params, body, headers = {}, signal } = {}
+) {
   if (USE_MOCKS) {
-    const queryString = params ? `?${new URLSearchParams(params).toString()}` : '';
-    return handleMockRequest(`${path}${queryString}`, { method, body });
+    if (signal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
+    const qs = buildSearchParams(params).toString();
+    return handleMockRequest(`${path}${qs ? `?${qs}` : ''}`, { method, body });
   }
 
   const url = buildUrl(path, params);
@@ -63,6 +77,7 @@ export async function apiRequest(path, { method = 'GET', params, body, headers =
     headers: requestHeaders,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'include',
+    signal,
   });
 
   const payload = await response.json().catch(() => null);

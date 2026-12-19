@@ -52,7 +52,8 @@ export const api = {
     summarize: (id) => apiRequest(`/posts/${id}/summary`, { method: 'POST' }),
   },
   comments: {
-    listByPost: (postId, params) => apiRequest(`/posts/${postId}/comments`, { params }),
+    listByPost: (postId, params, options = {}) =>
+      apiRequest(`/posts/${postId}/comments`, { params, ...options }),
     create: (postId, payload) =>
       apiRequest(`/posts/${postId}/comments`, { method: 'POST', body: payload }),
     update: (id, content) => apiRequest(`/comments/${id}`, { method: 'PATCH', body: { content } }),
@@ -62,7 +63,7 @@ export const api = {
     vote: (id, value) => apiRequest(`/comments/${id}/vote`, { method: 'PUT', body: { value } }),
   },
   search: {
-    query: (params) => apiRequest('/search', { params }),
+    query: (params, options = {}) => apiRequest('/search', { params, ...options }),
   },
 };
 

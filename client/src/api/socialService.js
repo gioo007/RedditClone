@@ -89,17 +89,31 @@ export const socialService = {
     }),
   summarizePost: (id) =>
     withMockFallback(() => api.posts.summarize(id), `/posts/${id}/summary`, { method: 'POST' }),
-  getComments: (postId) =>
-    withMockFallback(() => api.comments.listByPost(postId), `/posts/${postId}/comments`),
+  getComments: (postId, params, options = {}) =>
+    withMockFallback(
+      () => api.comments.listByPost(postId, params, options),
+      withQuery(`/posts/${postId}/comments`, params)
+    ),
   createComment: (postId, payload) =>
     withMockFallback(() => api.comments.create(postId, payload), `/posts/${postId}/comments`, {
       method: 'POST',
       body: payload,
     }),
+  updateComment: (commentId, content) =>
+    withMockFallback(() => api.comments.update(commentId, content), `/comments/${commentId}`, {
+      method: 'PATCH',
+      body: { content },
+    }),
   deleteComment: (commentId) =>
     withMockFallback(() => api.comments.removeOwn(commentId), `/comments/${commentId}`, {
       method: 'DELETE',
     }),
+  removeComment: (commentId, reason) =>
+    withMockFallback(
+      () => api.comments.moderatorRemove(commentId, reason),
+      `/comments/${commentId}/remove`,
+      { method: 'POST', body: reason ? { reason } : {} }
+    ),
   voteComment: (commentId, value) =>
     withMockFallback(() => api.comments.vote(commentId, value), `/comments/${commentId}/vote`, {
       method: 'PUT',
@@ -125,5 +139,12 @@ export const socialService = {
       method: 'PATCH',
       body: payload,
     }),
-  search: (q) => withMockFallback(() => api.search.query({ q }), withQuery('/search', { q })),
+  search: (queryOrParams, options = {}) => {
+    const params =
+      typeof queryOrParams === 'string' ? { q: queryOrParams } : { ...(queryOrParams || {}) };
+    return withMockFallback(
+      () => api.search.query(params, options),
+      withQuery('/search', params)
+    );
+  },
 };

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { socialService } from '../api/socialService.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
@@ -39,6 +40,7 @@ export default function Navbar({ onOpenMobileMenu }) {
 
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [liveResults, setLiveResults] = useState({ communities: [], users: [] });
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -82,20 +84,58 @@ export default function Navbar({ onOpenMobileMenu }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const trimmed = query.trim().toLowerCase();
-  const matchedHives = trimmed
-    ? communities
-        .filter(
-          (c) => c.name.toLowerCase().includes(trimmed) || c.title.toLowerCase().includes(trimmed)
-        )
-        .slice(0, 3)
-    : [];
-  const matchedPosts = trimmed
+  const trimmed = query.trim();
+
+  useEffect(() => {
+    if (!trimmed) {
+      setLiveResults({ communities: [], users: [] });
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await socialService.search(
+          { q: trimmed, type: 'all', limit: 4 },
+          { signal: controller.signal }
+        );
+        if (!controller.signal.aborted) {
+          setLiveResults({
+            communities: res?.data?.communities || [],
+            users: res?.data?.users || [],
+          });
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          setLiveResults({ communities: [], users: [] });
+        }
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [trimmed]);
+
+  const lower = trimmed.toLowerCase();
+  const matchedHives =
+    liveResults.communities.length > 0
+      ? liveResults.communities.slice(0, 3)
+      : lower
+        ? communities
+            .filter(
+              (c) => c.name.toLowerCase().includes(lower) || c.title.toLowerCase().includes(lower)
+            )
+            .slice(0, 3)
+        : [];
+  const matchedUsers = liveResults.users.slice(0, 3);
+  const matchedPosts = lower
     ? posts
         .filter(
           (p) =>
-            p.title.toLowerCase().includes(trimmed) ||
-            p.community.name.toLowerCase().includes(trimmed)
+            p.title.toLowerCase().includes(lower) ||
+            p.community.name.toLowerCase().includes(lower)
         )
         .slice(0, 3)
     : [];
@@ -202,6 +242,34 @@ export default function Navbar({ onOpenMobileMenu }) {
                       <span className="tabular-nums text-xs text-hive-muted">
                         {formatCompact(hive.memberCount)} bees
                       </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+
+              {matchedUsers.length > 0 && (
+                <div className="border-b border-hive-border/70 p-2">
+                  <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-hive-muted">
+                    People
+                  </div>
+                  {matchedUsers.map((person) => (
+                    <Link
+                      key={person._id}
+                      to={`/u/${person.username}`}
+                      onClick={() => setSearchFocused(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition hover:bg-hive-nectarSoft"
+                    >
+                      <HexAvatar
+                        name={person.displayName || person.username}
+                        src={person.avatarUrl}
+                        size="xs"
+                      />
+                      <span className="font-bold text-hive-ink">u/{person.username}</span>
+                      {person.displayName && (
+                        <span className="truncate text-xs text-hive-muted">
+                          {person.displayName}
+                        </span>
+                      )}
                     </Link>
                   ))}
                 </div>
