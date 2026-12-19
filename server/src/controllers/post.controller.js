@@ -4,6 +4,7 @@ import {
   getPostById,
   getPostCommunityForModeration,
   moderateRemovePost,
+  summarizePost,
   updatePost,
 } from '../services/post.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -78,5 +79,16 @@ export const removePostHandler = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     data: post,
+  });
+});
+
+export const summarizePostHandler = asyncHandler(async (req, res) => {
+  const result = await summarizePost({
+    postId: req.params.id,
+  });
+
+  res.status(200).json({
+    success: true,
+    data: result,
   });
 });
