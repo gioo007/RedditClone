@@ -3,17 +3,19 @@ import { Router } from 'express';
 import authRoutes from './auth.routes.js';
 import healthRoutes from './health.routes.js';
 import postRoutes, { communityPostRoutes } from './post.routes.js';
+import usersRoutes from './users.routes.js';
 import voteRoutes from './vote.routes.js';
 
 const router = Router();
 
 router.use('/health', healthRoutes);
 router.use('/auth', authRoutes);
+router.use('/users', usersRoutes);
 router.use('/posts', postRoutes);
 router.use('/communities', communityPostRoutes);
 router.use('/', voteRoutes);
 
 // Remaining track mount points reserved by docs/openapi.yaml:
-// /users, /communities (other routes), /search, /feed, /comments
+// /communities (other routes), /search, /feed, /comments
 
 export default router;

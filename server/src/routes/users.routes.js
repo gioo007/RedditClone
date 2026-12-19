@@ -1,13 +1,12 @@
 import { Router } from 'express';
 import { getProfile, listComments, listPosts, updateMe } from '../controllers/users.controller.js';
-// TODO(auth): requireAuth/optionalAuth belong to the auth owner (dev header works for now)
-import { optionalAuth, requireAuth } from '../middleware/auth.js';
+import { optionalAuth, requireAuth } from '../schemas/middleware/auth.js';
 import {
   cursorPaginationQuerySchema,
   postSortQuerySchema,
   validate,
   z,
-} from '../middleware/validate.js';
+} from '../schemas/middleware/validate.js';
 
 const router = Router();
 
