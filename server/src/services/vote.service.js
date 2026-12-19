@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Vote } from '../models/Vote.js';
 import { Post } from '../models/Post.js';
 import { Comment } from '../models/Comment.js';
+import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 
 const DUPLICATE_KEY_ERROR = 11000;
@@ -107,7 +108,7 @@ export async function castVote({ userId, targetType = 'Post', targetId, value })
 
         // 1. Check that the post or comment exists and is still active.
         const target = await TargetModel.findById(targetId)
-          .select('score upvoteCount downvoteCount isDeleted isRemoved')
+          .select('score upvoteCount downvoteCount author isDeleted isRemoved')
           .session(session);
 
         if (!target || target.isDeleted || target.isRemoved) {
@@ -167,7 +168,17 @@ export async function castVote({ userId, targetType = 'Post', targetId, value })
           throw ApiError.notFound(`${targetType} not found`);
         }
 
-        // 7. Prepare the response.
+        // 7. Atomically update the target author's post or comment karma.
+        if (target.author && deltas.score !== 0) {
+          const karmaField = targetType === 'Post' ? 'karma.post' : 'karma.comment';
+          await User.updateOne(
+            { _id: target.author },
+            { $inc: { [karmaField]: deltas.score } },
+            { session }
+          );
+        }
+
+        // 8. Prepare the response.
         result = formatResponse(updatedTarget, targetType, value);
       });
 

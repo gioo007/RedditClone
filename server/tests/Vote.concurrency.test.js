@@ -4,7 +4,7 @@ import { before, after, beforeEach, describe, it } from 'node:test';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
-import { Vote, Post, Comment } from '../src/models/index.js';
+import { Vote, Post, Comment, User } from '../src/models/index.js';
 
 import { castPostVote, castCommentVote, getUserVotesMap } from '../src/services/vote.service.js';
 
@@ -25,6 +25,7 @@ before(
     await Vote.init();
     await Post.init();
     await Comment.init();
+    await User.init();
 
     await Vote.createIndexes();
   },
@@ -45,6 +46,7 @@ beforeEach(async () => {
   await Vote.deleteMany({});
   await Post.deleteMany({});
   await Comment.deleteMany({});
+  await User.deleteMany({});
 });
 
 const newId = () => new mongoose.Types.ObjectId();
@@ -65,8 +67,24 @@ async function runConcurrent(operations) {
   return results.map((result) => result.value);
 }
 
+// Create a minimal user with karma counters.
+async function makeAuthor() {
+  const _id = newId();
+  const suffix = String(_id).slice(-8);
+
+  await User.collection.insertOne({
+    _id,
+    username: `author_${suffix}`,
+    email: `author_${suffix}@example.com`,
+    passwordHash: 'test_hash',
+    karma: { post: 0, comment: 0 },
+  });
+
+  return _id;
+}
+
 // Create a minimal post.
-async function makePost() {
+async function makePost(overrides = {}) {
   const _id = newId();
 
   await Post.collection.insertOne({
@@ -74,13 +92,14 @@ async function makePost() {
     score: 0,
     upvoteCount: 0,
     downvoteCount: 0,
+    ...overrides,
   });
 
   return _id;
 }
 
 // Create a minimal comment.
-async function makeComment() {
+async function makeComment(overrides = {}) {
   const _id = newId();
 
   await Comment.collection.insertOne({
@@ -88,6 +107,7 @@ async function makeComment() {
     score: 0,
     upvoteCount: 0,
     downvoteCount: 0,
+    ...overrides,
   });
 
   return _id;
@@ -356,9 +376,71 @@ describe('Voting System - Concurrency Tests', { timeout: 300000 }, () => {
 
     assert.equal(votes.size, 0);
   });
+
+  it('Updates author post and comment karma on vote, switch, remove, and concurrent votes', async () => {
+    const authorId = await makeAuthor();
+    const postId = await makePost({ author: authorId });
+    const commentId = await makeComment({ author: authorId });
+    const voterA = newId();
+    const voterB = newId();
+
+    await castPostVote(voterA, postId, 1);
+    let author = await User.collection.findOne({ _id: authorId });
+    assert.equal(author.karma.post, 1);
+    assert.equal(author.karma.comment, 0);
+
+    // Switching +1 -> -1 changes karma.post by -2 (1 -> -1).
+    await castPostVote(voterA, postId, -1);
+    author = await User.collection.findOne({ _id: authorId });
+    assert.equal(author.karma.post, -1);
+
+    // Removing -1 -> 0 changes karma.post by +1 (-1 -> 0).
+    await castPostVote(voterA, postId, 0);
+    author = await User.collection.findOne({ _id: authorId });
+    assert.equal(author.karma.post, 0);
+
+    // Concurrent votes across post and comment keep karma consistent with scores.
+    await runConcurrent([
+      castPostVote(voterA, postId, 1),
+      castPostVote(voterB, postId, 1),
+      castCommentVote(voterA, commentId, -1),
+      castCommentVote(voterB, commentId, 1),
+    ]);
+
+    author = await User.collection.findOne({ _id: authorId });
+    assert.equal(author.karma.post, 2);
+    assert.equal(author.karma.comment, 0);
+  });
 });
 
 describe('Voting System - Transaction Rollback', () => {
+  it('Rolls back vote and post score when author karma update fails', async (t) => {
+    const authorId = await makeAuthor();
+    const postId = await makePost({ author: authorId });
+    const userId = newId();
+
+    const karmaMock = t.mock.method(User, 'updateOne', () => {
+      throw new Error('Simulated karma update failure');
+    });
+
+    try {
+      await assert.rejects(
+        () => castPostVote(userId, postId, 1),
+        /Simulated karma update failure/
+      );
+
+      assert.ok(karmaMock.mock.callCount() > 0);
+      assert.equal(await Vote.countDocuments({ user: userId, targetId: postId }), 0);
+
+      const post = await Post.collection.findOne({ _id: postId });
+      assert.equal(post.score, 0);
+
+      const author = await User.collection.findOne({ _id: authorId });
+      assert.equal(author.karma.post, 0);
+    } finally {
+      karmaMock.mock.restore();
+    }
+  });
   it('Rolls back vote creation when updating post statistics fails', async (t) => {
     const postId = await makePost();
     const userId = newId();
