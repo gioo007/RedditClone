@@ -5,7 +5,7 @@ import feedRoutes from './feed.routes.js';
 import healthRoutes from './health.routes.js';
 import postRoutes from './post.routes.js';
 import commentRoutes, { postCommentsRouter } from './comments.js';
-import postRoutes, { communityPostRoutes } from './post.routes.js';
+import { communityPostRoutes } from './post.routes.js';
 import searchRoutes from './search.js';
 import usersRoutes from './users.routes.js';
 import voteRoutes from './vote.routes.js';
