@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { socialService } from '../api/socialService.js';
 import HexAvatar from '../components/HexAvatar.jsx';
@@ -7,44 +7,100 @@ import PostCard from '../components/PostCard.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { formatCompact } from '../utils/formatters.js';
 
+const VALID_TABS = new Set(['all', 'posts', 'communities', 'users']);
+
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialQuery = searchParams.get('q') || '';
+  const initialQuery = (searchParams.get('q') || '').trim();
+  const rawType = searchParams.get('type') || 'all';
+  const tab = VALID_TABS.has(rawType) ? rawType : 'all';
+
   const { toggleJoinCommunity, communities: storeCommunities } = useHive();
 
   const [inputValue, setInputValue] = useState(initialQuery);
-  const [tab, setTab] = useState('all');
   const [results, setResults] = useState({ posts: [], communities: [], users: [] });
+  const [pagination, setPagination] = useState({ nextCursor: null, hasMore: false, limit: 20 });
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const apiType = tab === 'communities' || tab === 'users' ? tab : 'all';
+
+  const runSearch = useCallback(
+    async ({ cursor = null, append = false, signal } = {}) => {
+      if (!initialQuery) {
+        setResults({ posts: [], communities: [], users: [] });
+        setPagination({ nextCursor: null, hasMore: false, limit: 20 });
+        return;
+      }
+
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+      }
+
+      try {
+        const res = await socialService.search(
+          { q: initialQuery, type: apiType, limit: 20, ...(cursor ? { cursor } : {}) },
+          { signal }
+        );
+        if (signal?.aborted) return;
+        const data = res?.data || {};
+        const nextPosts = data.posts || [];
+        const nextCommunities = data.communities || [];
+        const nextUsers = data.users || [];
+
+        if (append) {
+          setResults((prev) => ({
+            posts: [...prev.posts, ...nextPosts],
+            communities: [...prev.communities, ...nextCommunities],
+            users: [...prev.users, ...nextUsers],
+          }));
+        } else {
+          setResults({
+            posts: nextPosts,
+            communities: nextCommunities,
+            users: nextUsers,
+          });
+        }
+        setPagination(res?.pagination || { nextCursor: null, hasMore: false, limit: 20 });
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          if (!append) setResults({ posts: [], communities: [], users: [] });
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [initialQuery, apiType]
+  );
 
   useEffect(() => {
     setInputValue(initialQuery);
-    let cancelled = false;
-    setLoading(true);
-
-    socialService
-      .search(initialQuery)
-      .then((res) => {
-        if (cancelled) return;
-        const data = res?.data || {};
-        setResults({
-          posts: data.posts || [],
-          communities: data.communities || [],
-          users: data.users || [],
-        });
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [initialQuery]);
+    const controller = new AbortController();
+    runSearch({ signal: controller.signal });
+    return () => controller.abort();
+  }, [initialQuery, runSearch]);
 
   function handleSubmit(event) {
     event.preventDefault();
-    setSearchParams(inputValue.trim() ? { q: inputValue.trim() } : {});
+    const cleaned = inputValue.trim();
+    if (!cleaned) {
+      setSearchParams({});
+    } else {
+      setSearchParams({ q: cleaned, type: tab });
+    }
+  }
+
+  function handleTabChange(nextTab) {
+    if (initialQuery) {
+      setSearchParams({ q: initialQuery, type: nextTab });
+    } else {
+      setSearchParams({ type: nextTab });
+    }
   }
 
   const totalCount = results.posts.length + results.communities.length + results.users.length;
@@ -73,13 +129,13 @@ export default function SearchPage() {
           {[
             { id: 'all', label: `All (${totalCount})` },
             { id: 'posts', label: `Posts (${results.posts.length})` },
-            { id: 'hives', label: `Hives (${results.communities.length})` },
-            { id: 'people', label: `People (${results.users.length})` },
+            { id: 'communities', label: `Hives (${results.communities.length})` },
+            { id: 'users', label: `People (${results.users.length})` },
           ].map((item) => (
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
+              onClick={() => handleTabChange(item.id)}
               className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 tab === item.id
                   ? 'bg-hive-nectar text-hive-honey'
@@ -99,7 +155,14 @@ export default function SearchPage() {
         )}
       </div>
 
-      {loading ? (
+      {!initialQuery ? (
+        <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
+          <h2 className="text-base font-bold text-hive-ink">Search HivePost</h2>
+          <p className="mt-1 text-sm text-hive-muted">
+            Enter a keyword above to find hives, people, or threads.
+          </p>
+        </div>
+      ) : loading ? (
         <div className="animate-pulse space-y-3">
           <div className="h-24 rounded-2xl bg-hive-surface" />
           <div className="h-24 rounded-2xl bg-hive-surface" />
@@ -119,7 +182,7 @@ export default function SearchPage() {
         </div>
       ) : (
         <div className="space-y-6">
-          {(tab === 'all' || tab === 'hives') && results.communities.length > 0 && (
+          {(tab === 'all' || tab === 'communities') && results.communities.length > 0 && (
             <section className="space-y-2.5">
               <h2 className="text-sm font-extrabold text-hive-ink">Hives</h2>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -157,7 +220,7 @@ export default function SearchPage() {
             </section>
           )}
 
-          {(tab === 'all' || tab === 'people') && results.users.length > 0 && (
+          {(tab === 'all' || tab === 'users') && results.users.length > 0 && (
             <section className="space-y-2.5">
               <h2 className="text-sm font-extrabold text-hive-ink">People</h2>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -177,9 +240,10 @@ export default function SearchPage() {
                         {person.displayName || person.username}
                       </p>
                       <p className="truncate text-xs text-hive-muted">
-                        u/{person.username} ·{' '}
-                        {formatCompact((person.karma?.post || 0) + (person.karma?.comment || 0))}{' '}
-                        nectar
+                        u/{person.username}
+                        {person.karma
+                          ? ` · ${formatCompact((person.karma.post || 0) + (person.karma.comment || 0))} nectar`
+                          : ''}
                       </p>
                     </div>
                   </Link>
@@ -195,6 +259,19 @@ export default function SearchPage() {
                 <PostCard key={post._id} post={post} />
               ))}
             </section>
+          )}
+
+          {pagination.hasMore && pagination.nextCursor && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => runSearch({ cursor: pagination.nextCursor, append: true })}
+                className="rounded-full border border-hive-honey bg-hive-surface px-5 py-2 text-xs font-bold text-hive-honey transition hover:bg-hive-nectarSoft disabled:opacity-50"
+              >
+                {loadingMore ? 'Loading…' : 'Load more'}
+              </button>
+            </div>
           )}
         </div>
       )}
