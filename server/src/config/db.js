@@ -22,6 +22,7 @@ export async function connectDB(uri = env.mongodbUri) {
   try {
     await mongoose.connect(uri, {
       serverSelectionTimeoutMS: 3000,
+      maxPoolSize: env.dbMaxPoolSize,
     });
   } catch (err) {
     if (env.nodeEnv === 'production') {
