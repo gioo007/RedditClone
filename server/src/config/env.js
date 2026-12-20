@@ -12,7 +12,6 @@ export const env = {
   instanceId: process.env.INSTANCE_ID || os.hostname(),
   mongodbUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/reddit_clone',
   dbMaxPoolSize: Number(process.env.DB_MAX_POOL_SIZE) || 15,
-  redisUrl: process.env.REDIS_URL || '',
   jwtSecret:
     process.env.JWT_SECRET ||
     (process.env.NODE_ENV === 'production' ? '' : 'development-only-secret-not-for-production'),
