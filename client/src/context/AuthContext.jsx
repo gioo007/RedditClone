@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { configureAuthHandlers } from '../api/httpClient.js';
 import api, { setAccessToken } from '../api/index.js';
 
 const AuthContext = createContext(null);
@@ -16,7 +17,30 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
+  const [sessionExpiredCount, setSessionExpiredCount] = useState(0);
   const authRequestId = useRef(0);
+
+  useEffect(() => {
+    configureAuthHandlers({
+      onRefreshSuccess: (data) => {
+        if (!data?.token) return;
+        setToken(data.token);
+        if (data.user) {
+          setUser(data.user);
+        }
+        setAuthError(null);
+      },
+      onRefreshFailure: () => {
+        setToken(null);
+        setUser(null);
+        setSessionExpiredCount((count) => count + 1);
+      },
+    });
+
+    return () => {
+      configureAuthHandlers({ onRefreshSuccess: null, onRefreshFailure: null });
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -28,11 +52,16 @@ export function AuthProvider({ children }) {
         setAccessToken(res.data.token);
         setToken(res.data.token);
         setUser(res.data.user);
+        setAuthError(null);
       })
       .catch((err) => {
         if (!active || requestId !== authRequestId.current) return;
-        if (err.statusCode !== 401) setAuthError(err);
+        if (err?.statusCode !== 401) {
+          setAuthError(err);
+        }
         setAccessToken(null);
+        setToken(null);
+        setUser(null);
       })
       .finally(() => {
         if (active && requestId === authRequestId.current) setIsLoading(false);
@@ -85,13 +114,14 @@ export function AuthProvider({ children }) {
       token,
       isLoading,
       authError,
+      sessionExpiredCount,
       isAuthenticated: Boolean(token),
       setUser,
       login,
       register,
       logout,
     }),
-    [user, token, isLoading, authError, login, register, logout]
+    [user, token, isLoading, authError, sessionExpiredCount, login, register, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

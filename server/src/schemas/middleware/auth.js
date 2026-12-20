@@ -1,10 +1,6 @@
-import jwt from 'jsonwebtoken';
-import mongoose from 'mongoose';
-import { env } from '../../config/env.js';
+import { User } from '../../models/User.js';
+import { verifyAccessToken } from '../../services/auth.service.js';
 import { ApiError } from '../../utils/ApiError.js';
-import { User } from '../models/User.js';
-import { ApiError } from '../utils/ApiError.js';
-import { verifyAccessToken } from '../services/auth.service.js';
 
 async function resolveRequestUser(req) {
   const authHeader = req.headers.authorization;

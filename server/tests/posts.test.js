@@ -1,59 +1,90 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { after, before, describe, it } from 'node:test';
+import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 import { createApp } from '../src/app.js';
-import { Community, Post, User } from '../src/models/index.js';
+import { env } from '../src/config/env.js';
+import { Community, Post, User, Vote } from '../src/models/index.js';
 import { formatPostDto } from '../src/services/post.service.js';
-import { castPostVote, resetInMemoryVotes } from '../src/services/vote.service.js';
+import { castPostVote } from '../src/services/vote.service.js';
 
-const TEST_DB_URI =
-  process.env.MONGODB_TEST_URI || 'mongodb://127.0.0.1:27017/reddit_clone_posts_test';
+function authHeaders(userId) {
+  const token = jwt.sign({ sub: String(userId) }, env.jwtSecret, {
+    algorithm: 'HS256',
+    expiresIn: '15m',
+    issuer: env.jwtIssuer,
+    audience: env.jwtAudience,
+  });
 
-function authHeaders(userId, username = 'test_user') {
   return {
     'Content-Type': 'application/json',
-    'x-dev-user-id': String(userId),
-    'x-dev-username': username,
+    Authorization: `Bearer ${token}`,
   };
 }
 
 describe('Posts Component (#5)', () => {
+  let replSet;
   let server;
   let baseUrl;
-  let dbConnected = false;
 
-  before(async () => {
-    const app = createApp();
-    await new Promise((resolve) => {
-      server = app.listen(0, () => {
-        const { port } = server.address();
-        baseUrl = `http://127.0.0.1:${port}`;
-        resolve();
+  before(
+    async () => {
+      replSet = await MongoMemoryReplSet.create({
+        replSet: {
+          count: 1,
+          storageEngine: 'wiredTiger',
+        },
       });
-    });
 
-    try {
-      await mongoose.connect(TEST_DB_URI, { serverSelectionTimeoutMS: 2000 });
-      dbConnected = true;
-    } catch {
-      dbConnected = false;
-    }
-  });
+      await mongoose.connect(replSet.getUri());
+      await Promise.all([User.init(), Community.init(), Post.init(), Vote.init()]);
+      await Vote.createIndexes();
+
+      const app = createApp();
+      server = app.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      baseUrl = `http://127.0.0.1:${server.address().port}`;
+    },
+    { timeout: 300000 }
+  );
 
   after(async () => {
-    if (dbConnected) {
-      await mongoose.connection.dropDatabase();
+    try {
+      if (server) {
+        await new Promise((resolve, reject) => {
+          server.close((err) => (err ? reject(err) : resolve()));
+        });
+      }
+    } finally {
       await mongoose.disconnect();
-    }
-    if (server) {
-      await new Promise((resolve) => server.close(resolve));
+      if (replSet) {
+        await replSet.stop();
+      }
     }
   });
 
   describe('Validation, Auth Guards & DTO Formatting (Unit / HTTP)', () => {
-    const fakeUserId = new mongoose.Types.ObjectId().toString();
     const fakePostId = new mongoose.Types.ObjectId().toString();
+    let validationUser;
+
+    before(async () => {
+      await Promise.all([
+        User.deleteMany({}),
+        Community.deleteMany({}),
+        Post.deleteMany({}),
+        Vote.deleteMany({}),
+      ]);
+
+      validationUser = await User.create({
+        username: 'validation_user',
+        email: 'validation_user@example.com',
+        passwordHash: 'hashed_pw_validation',
+        displayName: 'Validation User',
+      });
+    });
 
     it('formatPostDto masks deleted and moderator-removed posts cleanly', () => {
       const baseDoc = {
@@ -63,7 +94,12 @@ describe('Posts Component (#5)', () => {
         content: 'Original body',
         linkUrl: 'https://example.com',
         imageUrl: '',
-        author: { _id: fakeUserId, username: 'alice', displayName: 'Alice', avatarUrl: '' },
+        author: {
+          _id: String(validationUser._id),
+          username: 'alice',
+          displayName: 'Alice',
+          avatarUrl: '',
+        },
         community: {
           _id: new mongoose.Types.ObjectId().toString(),
           name: 'webdev',
@@ -110,7 +146,7 @@ describe('Posts Component (#5)', () => {
     it('POST /api/communities/:name/posts enforces linkUrl, imageUrl, and safe http(s) URLs (400)', async () => {
       const missingLink = await fetch(`${baseUrl}/api/communities/webdev/posts`, {
         method: 'POST',
-        headers: authHeaders(fakeUserId),
+        headers: authHeaders(validationUser._id),
         body: JSON.stringify({ title: 'Link without URL', type: 'link' }),
       });
       assert.equal(missingLink.status, 400);
@@ -120,7 +156,7 @@ describe('Posts Component (#5)', () => {
 
       const missingImage = await fetch(`${baseUrl}/api/communities/webdev/posts`, {
         method: 'POST',
-        headers: authHeaders(fakeUserId),
+        headers: authHeaders(validationUser._id),
         body: JSON.stringify({ title: 'Image without URL', type: 'image' }),
       });
       assert.equal(missingImage.status, 400);
@@ -129,7 +165,7 @@ describe('Posts Component (#5)', () => {
 
       const xssUrl = await fetch(`${baseUrl}/api/communities/webdev/posts`, {
         method: 'POST',
-        headers: authHeaders(fakeUserId),
+        headers: authHeaders(validationUser._id),
         body: JSON.stringify({
           title: 'XSS attempt',
           type: 'link',
@@ -152,7 +188,7 @@ describe('Posts Component (#5)', () => {
 
       const emptyPatch = await fetch(`${baseUrl}/api/posts/${fakePostId}`, {
         method: 'PATCH',
-        headers: authHeaders(fakeUserId),
+        headers: authHeaders(validationUser._id),
         body: JSON.stringify({}),
       });
       assert.equal(emptyPatch.status, 400);
@@ -164,7 +200,7 @@ describe('Posts Component (#5)', () => {
 
       const longReasonRemove = await fetch(`${baseUrl}/api/posts/${fakePostId}/remove`, {
         method: 'POST',
-        headers: authHeaders(fakeUserId),
+        headers: authHeaders(validationUser._id),
         body: JSON.stringify({ reason: 'x'.repeat(301) }),
       });
       assert.equal(longReasonRemove.status, 400);
@@ -180,10 +216,12 @@ describe('Posts Component (#5)', () => {
     let linkPostId;
 
     before(async () => {
-      if (!dbConnected) return;
-
-      await Promise.all([User.deleteMany({}), Community.deleteMany({}), Post.deleteMany({})]);
-      resetInMemoryVotes();
+      await Promise.all([
+        User.deleteMany({}),
+        Community.deleteMany({}),
+        Post.deleteMany({}),
+        Vote.deleteMany({}),
+      ]);
 
       [modUser, authorUser, otherUser] = await User.create([
         {
@@ -214,12 +252,10 @@ describe('Posts Component (#5)', () => {
       });
     });
 
-    it('POST /api/communities/:name/posts creates text, link, and image posts and increments postCount', async (t) => {
-      if (!dbConnected) return t.skip('MongoDB is not reachable locally');
-
+    it('POST /api/communities/:name/posts creates text, link, and image posts and increments postCount', async () => {
       const textRes = await fetch(`${baseUrl}/api/communities/webdev/posts`, {
         method: 'POST',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
         body: JSON.stringify({
           title: 'First Text Post',
           type: 'text',
@@ -240,7 +276,7 @@ describe('Posts Component (#5)', () => {
 
       const linkRes = await fetch(`${baseUrl}/api/communities/WebDev/posts`, {
         method: 'POST',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
         body: JSON.stringify({
           title: 'Useful Docs',
           type: 'link',
@@ -254,7 +290,7 @@ describe('Posts Component (#5)', () => {
 
       const imageRes = await fetch(`${baseUrl}/api/communities/webdev/posts`, {
         method: 'POST',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
         body: JSON.stringify({
           title: 'Architecture Diagram',
           type: 'image',
@@ -268,19 +304,17 @@ describe('Posts Component (#5)', () => {
 
       const missingCommunity = await fetch(`${baseUrl}/api/communities/does_not_exist/posts`, {
         method: 'POST',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
         body: JSON.stringify({ title: 'Orphan', type: 'text' }),
       });
       assert.equal(missingCommunity.status, 404);
     });
 
-    it('GET /api/posts/:id returns populated post with viewer userVote and 404 for unknown id', async (t) => {
-      if (!dbConnected) return t.skip('MongoDB is not reachable locally');
-
+    it('GET /api/posts/:id returns populated post with viewer userVote and 404 for unknown id', async () => {
       await castPostVote(String(otherUser._id), textPostId, 1);
 
       const res = await fetch(`${baseUrl}/api/posts/${textPostId}`, {
-        headers: authHeaders(otherUser._id, otherUser.username),
+        headers: authHeaders(otherUser._id),
       });
       assert.equal(res.status, 200);
       const body = await res.json();
@@ -294,9 +328,7 @@ describe('Posts Component (#5)', () => {
       assert.equal(missingRes.status, 404);
     });
 
-    it('PATCH /api/posts/:id allows author edit, clears aiSummary, and blocks non-author (403)', async (t) => {
-      if (!dbConnected) return t.skip('MongoDB is not reachable locally');
-
+    it('PATCH /api/posts/:id allows author edit, clears aiSummary, and blocks non-author (403)', async () => {
       await Post.updateOne(
         { _id: textPostId },
         {
@@ -312,21 +344,21 @@ describe('Posts Component (#5)', () => {
 
       const forbiddenRes = await fetch(`${baseUrl}/api/posts/${textPostId}`, {
         method: 'PATCH',
-        headers: authHeaders(otherUser._id, otherUser.username),
+        headers: authHeaders(otherUser._id),
         body: JSON.stringify({ content: 'Hacked edit' }),
       });
       assert.equal(forbiddenRes.status, 403);
 
       const wrongFieldRes = await fetch(`${baseUrl}/api/posts/${textPostId}`, {
         method: 'PATCH',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
         body: JSON.stringify({ linkUrl: 'https://example.com' }),
       });
       assert.equal(wrongFieldRes.status, 400);
 
       const okRes = await fetch(`${baseUrl}/api/posts/${textPostId}`, {
         method: 'PATCH',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
         body: JSON.stringify({ content: 'Updated post body!' }),
       });
       assert.equal(okRes.status, 200);
@@ -336,18 +368,16 @@ describe('Posts Component (#5)', () => {
       assert.equal(okBody.data.aiSummary, null);
     });
 
-    it('DELETE /api/posts/:id soft-deletes author post, masks content, and decrements postCount once', async (t) => {
-      if (!dbConnected) return t.skip('MongoDB is not reachable locally');
-
+    it('DELETE /api/posts/:id soft-deletes author post, masks content, and decrements postCount once', async () => {
       const forbiddenRes = await fetch(`${baseUrl}/api/posts/${textPostId}`, {
         method: 'DELETE',
-        headers: authHeaders(otherUser._id, otherUser.username),
+        headers: authHeaders(otherUser._id),
       });
       assert.equal(forbiddenRes.status, 403);
 
       const deleteRes = await fetch(`${baseUrl}/api/posts/${textPostId}`, {
         method: 'DELETE',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
       });
       assert.equal(deleteRes.status, 200);
       const deleteBody = await deleteRes.json();
@@ -359,7 +389,7 @@ describe('Posts Component (#5)', () => {
       // Second delete should be idempotent and not decrement postCount again
       const secondDeleteRes = await fetch(`${baseUrl}/api/posts/${textPostId}`, {
         method: 'DELETE',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
       });
       assert.equal(secondDeleteRes.status, 200);
       const afterSecondDelete = await Community.findById(community._id);
@@ -375,25 +405,23 @@ describe('Posts Component (#5)', () => {
       // Editing a deleted post is rejected
       const editDeleted = await fetch(`${baseUrl}/api/posts/${textPostId}`, {
         method: 'PATCH',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
         body: JSON.stringify({ content: 'Cannot edit' }),
       });
       assert.equal(editDeleted.status, 400);
     });
 
-    it('POST /api/posts/:id/remove allows community moderator only and masks post with reason', async (t) => {
-      if (!dbConnected) return t.skip('MongoDB is not reachable locally');
-
+    it('POST /api/posts/:id/remove allows community moderator only and masks post with reason', async () => {
       const nonModRes = await fetch(`${baseUrl}/api/posts/${linkPostId}/remove`, {
         method: 'POST',
-        headers: authHeaders(authorUser._id, authorUser.username),
+        headers: authHeaders(authorUser._id),
         body: JSON.stringify({ reason: 'Self-remove attempt' }),
       });
       assert.equal(nonModRes.status, 403);
 
       const modRes = await fetch(`${baseUrl}/api/posts/${linkPostId}/remove`, {
         method: 'POST',
-        headers: authHeaders(modUser._id, modUser.username),
+        headers: authHeaders(modUser._id),
         body: JSON.stringify({ reason: 'Violates community rule 1' }),
       });
       assert.equal(modRes.status, 200);

@@ -1,7 +1,6 @@
 import { Router } from 'express';
-import { z } from '../middleware/validate.js';
-import { requireAuth } from '../middleware/auth.js';
-import { validate } from '../middleware/validate.js';
+import { requireAuth } from '../schemas/middleware/auth.js';
+import { validate, z } from '../schemas/middleware/validate.js';
 import { login, logout, me, refresh, register } from '../controllers/auth.controller.js';
 import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
