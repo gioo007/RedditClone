@@ -18,22 +18,12 @@ import {
 } from '../components/Icons.jsx';
 import ModRemoveModal from '../components/ModRemoveModal.jsx';
 import { useHive } from '../context/HiveContext.jsx';
+import { buildCommentTree, countDescendants } from '../utils/commentTree.js';
 import { extractDomain, formatCompact, formatTimeAgo } from '../utils/formatters.js';
 import { isUserCommunityModerator } from '../utils/hiveHelpers.js';
 
-function buildCommentTree(flatList) {
-  const map = new Map();
-  const roots = [];
-  flatList.forEach((c) => map.set(c._id, { ...c, replies: [] }));
-  map.forEach((node) => {
-    if (node.parentComment && map.has(node.parentComment)) {
-      map.get(node.parentComment).replies.push(node);
-    } else {
-      roots.push(node);
-    }
-  });
-  return roots;
-}
+const MAX_COMMENT_DEPTH = 10;
+const MAX_VISUAL_INDENT = 6;
 
 function CommentNode({
   comment,
@@ -57,10 +47,18 @@ function CommentNode({
 
   const isDeletedOrRemoved = Boolean(comment.isDeleted || comment.isRemoved);
   const isOwner = Boolean(
-    activeUser?.username &&
-    comment.author?.username &&
-    activeUser.username.toLowerCase() === comment.author.username.toLowerCase()
+    !isDeletedOrRemoved &&
+      activeUser &&
+      ((activeUser._id &&
+        comment.author?._id &&
+        String(activeUser._id) === String(comment.author._id)) ||
+        (activeUser.username &&
+          comment.author?.username &&
+          activeUser.username.toLowerCase() === comment.author.username.toLowerCase()))
   );
+  const canReply =
+    isAuthenticated && !isDeletedOrRemoved && (comment.depth ?? 0) < MAX_COMMENT_DEPTH;
+  const hiddenCount = collapsed ? countDescendants(comment) : 0;
   const authorUsername = comment.author?.username || '[deleted]';
 
   async function submitReply(event) {
@@ -102,10 +100,15 @@ function CommentNode({
     setReplyOpen(false);
   }
 
+  const indentClass =
+    comment.depth > 0 && comment.depth <= MAX_VISUAL_INDENT
+      ? 'mt-3 border-l-2 border-hive-border pl-3.5 sm:pl-4'
+      : comment.depth > MAX_VISUAL_INDENT
+        ? 'mt-3 border-l-2 border-hive-border pl-2'
+        : 'mt-4';
+
   return (
-    <div
-      className={comment.depth > 0 ? 'mt-3 border-l-2 border-hive-border pl-3.5 sm:pl-4' : 'mt-4'}
-    >
+    <div className={indentClass}>
       <div className="flex items-start gap-2.5">
         {isDeletedOrRemoved ? (
           <div className="mt-0.5 shrink-0 opacity-60">
@@ -148,7 +151,7 @@ function CommentNode({
               onClick={() => setCollapsed((c) => !c)}
               className="ml-1 rounded px-1.5 py-0.5 text-[11px] font-semibold text-hive-muted hover:bg-hive-recessed hover:text-hive-ink"
             >
-              {collapsed ? `[+${1 + comment.replies.length}]` : 'Hide'}
+              {collapsed ? `[+${1 + hiddenCount}]` : 'Hide'}
             </button>
           </div>
 
@@ -173,6 +176,7 @@ function CommentNode({
                       type="button"
                       onClick={() => {
                         setEditing(false);
+                        setEditText(comment.content || '');
                         setEditError('');
                       }}
                       disabled={savingEdit}
@@ -237,7 +241,7 @@ function CommentNode({
                     </button>
                   </div>
 
-                  {isAuthenticated && (
+                  {canReply && (
                     <button
                       type="button"
                       onClick={() => setReplyOpen((open) => !open)}
@@ -280,7 +284,7 @@ function CommentNode({
                 </div>
               )}
 
-              {replyOpen && isAuthenticated && (
+              {replyOpen && canReply && (
                 <form onSubmit={submitReply} className="mt-3 space-y-2">
                   <textarea
                     rows={3}
@@ -309,7 +313,7 @@ function CommentNode({
                 </form>
               )}
 
-              {comment.replies.map((reply) => (
+              {comment.children?.map((reply) => (
                 <CommentNode
                   key={reply._id}
                   comment={reply}
@@ -352,6 +356,7 @@ export default function PostDetailPage() {
   const [post, setPost] = useState(null);
   const [communityDetail, setCommunityDetail] = useState(null);
   const [comments, setComments] = useState([]);
+  const [commentSort, setCommentSort] = useState('top');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [commentsError, setCommentsError] = useState(null);
@@ -362,22 +367,34 @@ export default function PostDetailPage() {
   const [modRemovePostOpen, setModRemovePostOpen] = useState(false);
   const [modRemoveCommentTarget, setModRemoveCommentTarget] = useState(null);
 
+  const loadComments = useCallback(
+    async (signal) => {
+      setCommentsError(null);
+      try {
+        const commentsRes = await socialService.getComments(
+          postId,
+          { sort: commentSort },
+          { signal }
+        );
+        if (!signal?.aborted) {
+          setComments(commentsRes?.data || []);
+        }
+      } catch (commErr) {
+        if (commErr?.name !== 'AbortError' && !signal?.aborted) {
+          setComments([]);
+          setCommentsError(commErr);
+        }
+      }
+    },
+    [postId, commentSort]
+  );
+
   const loadThread = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    setCommentsError(null);
     try {
       const postRes = await socialService.getPost(postId);
-      const loadedPost = postRes?.data || null;
-      setPost(loadedPost);
-
-      try {
-        const commentsRes = await socialService.getComments(postId);
-        setComments(commentsRes?.data || []);
-      } catch (commErr) {
-        setComments([]);
-        setCommentsError(commErr);
-      }
+      setPost(postRes?.data || null);
     } catch (err) {
       setPost(null);
       setLoadError(err);
@@ -389,6 +406,12 @@ export default function PostDetailPage() {
   useEffect(() => {
     loadThread();
   }, [loadThread]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadComments(controller.signal);
+    return () => controller.abort();
+  }, [loadComments]);
 
   // Fetch CommunityDetail to accurately determine moderator permissions
   useEffect(() => {
@@ -439,6 +462,10 @@ export default function PostDetailPage() {
   }, [postId, subscribePostEvents]);
 
   const commentTree = useMemo(() => buildCommentTree(comments), [comments]);
+  const activeCommentCount = useMemo(
+    () => comments.filter((c) => !c.isDeleted && !c.isRemoved).length,
+    [comments]
+  );
 
   const matchedCommunity =
     communityDetail ||
@@ -452,7 +479,7 @@ export default function PostDetailPage() {
     }
     const res = await socialService.createComment(postId, {
       content: text,
-      parentCommentId: parentCommentId || undefined,
+      parentCommentId: parentCommentId || null,
     });
     setComments((prev) => [...prev, res.data]);
     incrementPostComments(postId, 1);
@@ -474,10 +501,15 @@ export default function PostDetailPage() {
   }
 
   async function handleCommentEdit(commentId, nextContent) {
-    const res = await socialService.updateComment(commentId, nextContent);
-    const updated = res.data;
-    setComments((prev) => prev.map((c) => (c._id === commentId ? { ...c, ...updated } : c)));
-    pushToast('Comment updated');
+    try {
+      const res = await socialService.updateComment(commentId, nextContent);
+      const updated = res.data;
+      setComments((prev) => prev.map((c) => (c._id === commentId ? { ...c, ...updated } : c)));
+      pushToast('Comment updated');
+    } catch (err) {
+      pushToast(err.message || 'Could not update comment', 'danger');
+      throw err;
+    }
   }
 
   async function handleCommentVote(commentId, requestedValue) {
@@ -520,6 +552,12 @@ export default function PostDetailPage() {
                 ...(updated && typeof updated === 'object' ? updated : {}),
                 isDeleted: true,
                 content: '[deleted]',
+                author: updated?.author || {
+                  _id: '000000000000000000000000',
+                  username: '[deleted]',
+                  displayName: '[deleted]',
+                  avatarUrl: '',
+                },
               }
             : c
         )
@@ -773,9 +811,7 @@ export default function PostDetailPage() {
 
           <span className="inline-flex items-center gap-1.5 rounded-full border border-hive-border bg-hive-surface px-3 py-2 text-hive-secondary">
             <CommentIcon className="h-4 w-4" />
-            <span className="tabular-nums">
-              {comments.filter((c) => !c.isDeleted && !c.isRemoved).length} Comments
-            </span>
+            <span className="tabular-nums">{activeCommentCount} Comments</span>
           </span>
 
           {isActivePost && (
@@ -911,7 +947,22 @@ export default function PostDetailPage() {
           </div>
         )}
 
-        <div className="mt-6 border-t border-hive-border pt-2">
+        <div className="mt-5 flex items-center justify-between border-t border-hive-border pt-4">
+          <span className="text-xs font-bold text-hive-ink">{activeCommentCount} Comments</span>
+          <label className="flex items-center gap-1.5 text-xs text-hive-muted">
+            Sort by:
+            <select
+              value={commentSort}
+              onChange={(e) => setCommentSort(e.target.value)}
+              className="rounded-lg border border-hive-border bg-hive-elevated px-2 py-1 text-xs font-bold text-hive-honey focus:outline-none"
+            >
+              <option value="top">Top</option>
+              <option value="new">New</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="mt-2">
           {commentsError ? (
             <div className="py-6 text-center">
               <p className="text-sm font-semibold text-red-600 dark:text-red-400">
@@ -919,7 +970,7 @@ export default function PostDetailPage() {
               </p>
               <button
                 type="button"
-                onClick={loadThread}
+                onClick={() => loadComments()}
                 className="mt-3 rounded-full border border-hive-border px-4 py-1.5 text-xs font-bold text-hive-ink hover:bg-hive-recessed"
               >
                 Retry

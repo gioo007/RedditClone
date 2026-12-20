@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { socialService } from '../api/socialService.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
@@ -38,6 +39,7 @@ export default function Navbar({ onOpenMobileMenu }) {
 
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [liveResults, setLiveResults] = useState({ communities: [], users: [], posts: [] });
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -81,16 +83,56 @@ export default function Navbar({ onOpenMobileMenu }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const trimmed = query.trim().toLowerCase();
-  const matchedHives = trimmed
-    ? communities
-        .filter(
-          (c) =>
-            c.name.toLowerCase().includes(trimmed) ||
-            (c.title || '').toLowerCase().includes(trimmed)
-        )
-        .slice(0, 4)
-    : [];
+  const trimmed = query.trim();
+
+  useEffect(() => {
+    if (!trimmed) {
+      setLiveResults({ communities: [], users: [], posts: [] });
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await socialService.search(
+          { q: trimmed, type: 'all', limit: 4 },
+          { signal: controller.signal }
+        );
+        if (!controller.signal.aborted) {
+          setLiveResults({
+            communities: res?.data?.communities || [],
+            users: res?.data?.users || [],
+            posts: res?.data?.posts || [],
+          });
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          setLiveResults({ communities: [], users: [], posts: [] });
+        }
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [trimmed]);
+
+  const lower = trimmed.toLowerCase();
+  const matchedHives =
+    liveResults.communities.length > 0
+      ? liveResults.communities.slice(0, 3)
+      : lower
+        ? communities
+            .filter(
+              (c) =>
+                c.name.toLowerCase().includes(lower) ||
+                (c.title || '').toLowerCase().includes(lower)
+            )
+            .slice(0, 3)
+        : [];
+  const matchedUsers = liveResults.users.slice(0, 3);
+  const matchedPosts = liveResults.posts.slice(0, 3);
 
   function handleSearchSubmit(event) {
     event.preventDefault();
@@ -199,6 +241,54 @@ export default function Navbar({ onOpenMobileMenu }) {
                 </div>
               )}
 
+              {matchedUsers.length > 0 && (
+                <div className="border-b border-hive-border/70 p-2">
+                  <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-hive-muted">
+                    People
+                  </div>
+                  {matchedUsers.map((person) => (
+                    <Link
+                      key={person._id}
+                      to={`/u/${person.username}`}
+                      onClick={() => setSearchFocused(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition hover:bg-hive-nectarSoft"
+                    >
+                      <HexAvatar
+                        name={person.displayName || person.username}
+                        src={person.avatarUrl}
+                        size="xs"
+                      />
+                      <span className="font-bold text-hive-ink">u/{person.username}</span>
+                      {person.displayName && (
+                        <span className="truncate text-xs text-hive-muted">
+                          {person.displayName}
+                        </span>
+                      )}
+                    </Link>
+                  ))}
+                </div>
+              )}
+
+              {matchedPosts.length > 0 && (
+                <div className="border-b border-hive-border/70 p-2">
+                  <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-hive-muted">
+                    Posts
+                  </div>
+                  {matchedPosts.map((post) => (
+                    <Link
+                      key={post._id}
+                      to={`/post/${post._id}`}
+                      onClick={() => setSearchFocused(false)}
+                      className="block rounded-xl px-2.5 py-2 text-sm transition hover:bg-hive-nectarSoft"
+                    >
+                      <p className="truncate font-semibold text-hive-ink">{post.title}</p>
+                      <p className="text-xs text-hive-muted">
+                        h/{post.community?.name} · {formatCompact(post.score)} nectar
+                      </p>
+                    </Link>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={handleSearchSubmit}

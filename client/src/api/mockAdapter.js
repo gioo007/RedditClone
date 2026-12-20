@@ -597,7 +597,13 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
 
   const postCommentsMatch = pathname.match(/^\/posts\/([^/]+)\/comments$/);
   if (postCommentsMatch && normalizedMethod === 'GET') {
-    const list = commentsState.filter((c) => c.post === postCommentsMatch[1]);
+    const sortParam = urlObj.searchParams.get('sort') || 'top';
+    const list = [...commentsState.filter((c) => c.post === postCommentsMatch[1])];
+    if (sortParam === 'new') {
+      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    } else {
+      list.sort((a, b) => b.score - a.score);
+    }
     return { success: true, data: list };
   }
 
@@ -664,11 +670,20 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     if (comment.author._id !== currentUser._id) {
       mockError('Only the comment author can delete this comment.', 403, 'FORBIDDEN');
     }
+    const wasActive = !comment.isDeleted && !comment.isRemoved;
     comment.isDeleted = true;
     comment.content = '[deleted]';
+    comment.author = {
+      _id: '000000000000000000000000',
+      username: '[deleted]',
+      displayName: '[deleted]',
+      avatarUrl: '',
+    };
     comment.updatedAt = new Date().toISOString();
-    const post = postsState.find((p) => p._id === comment.post);
-    if (post) post.commentCount = Math.max(0, post.commentCount - 1);
+    if (wasActive) {
+      const post = postsState.find((p) => p._id === comment.post);
+      if (post) post.commentCount = Math.max(0, post.commentCount - 1);
+    }
     return { success: true, data: comment };
   }
 
@@ -702,23 +717,25 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
 
   if (normalizedMethod === 'GET' && pathname === '/search') {
     const q = (urlObj.searchParams.get('q') || '').trim().toLowerCase();
-    const communities = communitiesState
+    const type = urlObj.searchParams.get('type') || 'all';
+    const limit = Math.min(50, Math.max(1, Number(urlObj.searchParams.get('limit')) || 20));
+    const matchedCommunities = communitiesState
       .filter(
         (c) =>
           !q ||
           c.name.toLowerCase().includes(q) ||
           c.title.toLowerCase().includes(q) ||
-          c.description.toLowerCase().includes(q)
+          (c.description || '').toLowerCase().includes(q)
       )
       .map(withDynamicModFlag);
-    const users = usersState.filter(
+    const matchedUsers = usersState.filter(
       (u) =>
         !q ||
         u.username.toLowerCase().includes(q) ||
         (u.displayName || '').toLowerCase().includes(q) ||
         (u.bio || '').toLowerCase().includes(q)
     );
-    const posts = postsState.filter(
+    const matchedPosts = postsState.filter(
       (p) =>
         !p.isDeleted &&
         !p.isRemoved &&
@@ -728,10 +745,33 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
           p.community.name.toLowerCase().includes(q) ||
           p.author.username.toLowerCase().includes(q))
     );
+
+    if (type === 'communities') {
+      const page = paginateItems(matchedCommunities, urlObj);
+      return {
+        success: true,
+        data: { communities: page.data, users: [] },
+        pagination: page.pagination,
+      };
+    }
+
+    if (type === 'users') {
+      const page = paginateItems(matchedUsers, urlObj);
+      return {
+        success: true,
+        data: { communities: [], users: page.data },
+        pagination: page.pagination,
+      };
+    }
+
     return {
       success: true,
-      data: { communities, users, posts },
-      pagination: { nextCursor: null, hasMore: false, limit: 20 },
+      data: {
+        communities: matchedCommunities.slice(0, limit),
+        users: matchedUsers.slice(0, limit),
+        posts: matchedPosts.slice(0, limit),
+      },
+      pagination: { nextCursor: null, hasMore: false, limit },
     };
   }
 

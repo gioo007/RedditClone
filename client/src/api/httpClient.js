@@ -44,6 +44,18 @@ export class ApiClientError extends Error {
   }
 }
 
+function buildSearchParams(params) {
+  const sp = new URLSearchParams();
+  if (params) {
+    Object.entries(params).forEach(([key, val]) => {
+      if (val !== undefined && val !== null && val !== '') {
+        sp.set(key, String(val));
+      }
+    });
+  }
+  return sp;
+}
+
 function buildUrl(path, params) {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const baseUrl = API_BASE_URL.endsWith('/') ? API_BASE_URL.slice(0, -1) : API_BASE_URL;
@@ -52,13 +64,8 @@ function buildUrl(path, params) {
       ? window.location.origin
       : 'http://localhost';
   const url = new URL(`${baseUrl}${cleanPath}`, origin);
-  if (params) {
-    Object.entries(params).forEach(([key, val]) => {
-      if (val !== undefined && val !== null && val !== '') {
-        url.searchParams.set(key, String(val));
-      }
-    });
-  }
+  const sp = buildSearchParams(params);
+  sp.forEach((val, key) => url.searchParams.set(key, val));
   return url.toString();
 }
 
@@ -119,20 +126,14 @@ async function refreshAccessTokenSingleFlight() {
 
 export async function apiRequest(
   path,
-  { method = 'GET', params, body, headers = {}, _retried = false } = {}
+  { method = 'GET', params, body, headers = {}, signal, _retried = false } = {}
 ) {
   if (USE_MOCKS) {
-    const search = new URLSearchParams();
-    if (params) {
-      Object.entries(params).forEach(([key, val]) => {
-        if (val !== undefined && val !== null && val !== '') {
-          search.set(key, String(val));
-        }
-      });
+    if (signal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
     }
-    const qs = search.toString();
-    const queryString = qs ? `?${qs}` : '';
-    return handleMockRequest(`${path}${queryString}`, { method, body });
+    const qs = buildSearchParams(params).toString();
+    return handleMockRequest(`${path}${qs ? `?${qs}` : ''}`, { method, body });
   }
 
   const url = buildUrl(path, params);
@@ -150,6 +151,7 @@ export async function apiRequest(
     headers: requestHeaders,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'include',
+    signal,
   });
 
   const payload = await response.json().catch(() => null);
@@ -160,7 +162,7 @@ export async function apiRequest(
     } catch {
       throw toApiError(response.status, payload);
     }
-    return apiRequest(path, { method, params, body, headers, _retried: true });
+    return apiRequest(path, { method, params, body, headers, signal, _retried: true });
   }
 
   if (!response.ok || payload?.success === false) {
