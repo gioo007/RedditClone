@@ -54,8 +54,55 @@ describe('HivePost Frontend Mock API Adapter', () => {
     assert.equal(second.data.cached, true);
   });
 
-  it('POST /communities/:name/posts creates a post and POST /posts/:id/comments adds replies', async () => {
-    const created = await handleMockRequest('/communities/webdev/posts', {
+  it('PATCH /posts/:id edits own post, sets editedAt, and clears cached AI summary', async () => {
+    const postId = '65f1a2b3c4d5e6f7a8b9c202'; // authored by alice_dev
+    await handleMockRequest(`/posts/${postId}/summary`, { method: 'POST' });
+
+    const updated = await handleMockRequest(`/posts/${postId}`, {
+      method: 'PATCH',
+      body: { content: 'Updated explanation with atomic transactions.' },
+    });
+
+    assert.equal(updated.success, true);
+    assert.equal(updated.data.content, 'Updated explanation with atomic transactions.');
+    assert.ok(updated.data.editedAt);
+    assert.equal(updated.data.aiSummary, null);
+
+    // Non-author edit should fail with 403
+    await assert.rejects(
+      () =>
+        handleMockRequest('/posts/65f1a2b3c4d5e6f7a8b9c201', {
+          method: 'PATCH',
+          body: { content: 'Unauthorized edit' },
+        }),
+      (err) => err.statusCode === 403
+    );
+  });
+
+  it('POST /posts/:id/remove removes a post as community moderator', async () => {
+    // alice_dev is moderator of h/reactjs, which owns post 65f1a2b3c4d5e6f7a8b9c202
+    const removed = await handleMockRequest('/posts/65f1a2b3c4d5e6f7a8b9c202/remove', {
+      method: 'POST',
+      body: { reason: 'Duplicate thread' },
+    });
+    assert.equal(removed.success, true);
+    assert.equal(removed.data.isRemoved, true);
+    assert.equal(removed.data.removedReason, 'Duplicate thread');
+    assert.equal(removed.data.content, '[removed by moderator]');
+
+    // Non-moderator removal in h/webdev fails with 403
+    await assert.rejects(
+      () =>
+        handleMockRequest('/posts/65f1a2b3c4d5e6f7a8b9c201/remove', {
+          method: 'POST',
+          body: { reason: 'Not a mod here' },
+        }),
+      (err) => err.statusCode === 403
+    );
+  });
+
+  it('POST /communities/:name/posts creates a post, comments support parentCommentId, edit, soft-delete, and mod-remove', async () => {
+    const created = await handleMockRequest('/communities/reactjs/posts', {
       method: 'POST',
       body: {
         title: 'Fresh Honeycomb Layout Tips',
@@ -64,14 +111,84 @@ describe('HivePost Frontend Mock API Adapter', () => {
       },
     });
     assert.equal(created.success, true);
-    assert.equal(created.data.community.name, 'webdev');
+    assert.equal(created.data.community.name, 'reactjs');
 
-    const comment = await handleMockRequest(`/posts/${created.data._id}/comments`, {
+    const rootComment = await handleMockRequest(`/posts/${created.data._id}/comments`, {
       method: 'POST',
       body: { content: 'Looks super crisp!' },
     });
-    assert.equal(comment.success, true);
-    assert.equal(comment.data.post, created.data._id);
+    assert.equal(rootComment.success, true);
+    assert.equal(rootComment.data.post, created.data._id);
+
+    const edited = await handleMockRequest(`/comments/${rootComment.data._id}`, {
+      method: 'PATCH',
+      body: { content: 'Looks super crisp and accessible!' },
+    });
+    assert.equal(edited.data.content, 'Looks super crisp and accessible!');
+    assert.ok(edited.data.editedAt);
+
+    const reply = await handleMockRequest(`/posts/${created.data._id}/comments`, {
+      method: 'POST',
+      body: { content: 'Nested reply!', parentCommentId: rootComment.data._id },
+    });
+    assert.equal(reply.data.parentComment, rootComment.data._id);
+    assert.equal(reply.data.depth, 1);
+
+    // Soft-delete root comment preserves thread
+    const softDeleted = await handleMockRequest(`/comments/${rootComment.data._id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(softDeleted.data.isDeleted, true);
+    assert.equal(softDeleted.data.content, '[deleted]');
+
+    // Moderator removes nested reply in h/reactjs
+    const modRemoved = await handleMockRequest(`/comments/${reply.data._id}/remove`, {
+      method: 'POST',
+      body: { reason: 'Off-topic' },
+    });
+    assert.equal(modRemoved.data.isRemoved, true);
+    assert.equal(modRemoved.data.removedReason, 'Off-topic');
+    assert.equal(modRemoved.data.content, '[removed by moderator]');
+
+    const thread = await handleMockRequest(`/posts/${created.data._id}/comments`);
+    assert.equal(thread.data.length, 2);
+  });
+
+  it('PATCH /communities/:name updates community title, description, and rules for moderator', async () => {
+    const updated = await handleMockRequest('/communities/reactjs', {
+      method: 'PATCH',
+      body: {
+        title: 'ReactJS & Hooks',
+        description: 'Updated description',
+        rules: [{ title: 'Be helpful', description: 'Share minimal repros.' }],
+      },
+    });
+    assert.equal(updated.success, true);
+    assert.equal(updated.data.title, 'ReactJS & Hooks');
+    assert.equal(updated.data.rules.length, 1);
+    assert.equal(updated.data.rules[0].title, 'Be helpful');
+
+    // Non-moderator cannot update h/webdev
+    await assert.rejects(
+      () =>
+        handleMockRequest('/communities/webdev', {
+          method: 'PATCH',
+          body: { title: 'Hijacked' },
+        }),
+      (err) => err.statusCode === 403
+    );
+  });
+
+  it('POST /communities/:name/join and /leave return OpenAPI membership payload', async () => {
+    const joined = await handleMockRequest('/communities/beekeeping/join', { method: 'POST' });
+    assert.equal(joined.success, true);
+    assert.equal(joined.data.communityName, 'beekeeping');
+    assert.equal(joined.data.isMember, true);
+    assert.equal(typeof joined.data.memberCount, 'number');
+
+    const left = await handleMockRequest('/communities/beekeeping/leave', { method: 'POST' });
+    assert.equal(left.success, true);
+    assert.equal(left.data.isMember, false);
   });
 
   it('GET /search returns matching hives, users, and posts', async () => {

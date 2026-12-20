@@ -1,0 +1,10 @@
+.git
+.gitignore
+.github
+**/node_modules
+**/dist
+**/.env
+!**/.env.example
+**/*.log
+docs/documentation
+docs/screenshots

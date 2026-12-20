@@ -49,7 +49,8 @@ describe('Comment tree builder & mock comment/search flows', () => {
     assert.equal(deleted.data.isDeleted, true);
     assert.equal(deleted.data.content, '[deleted]');
 
-    const removed = await handleMockRequest(`/comments/65f1a2b3c4d5e6f7a8b9c302/remove`, {
+    // 65f1a2b3c4d5e6f7a8b9c303 belongs to h/reactjs, which default user alice_dev moderates
+    const removed = await handleMockRequest(`/comments/65f1a2b3c4d5e6f7a8b9c303/remove`, {
       method: 'POST',
       body: { reason: 'Off-topic' },
     });

@@ -26,7 +26,6 @@ export default function Navbar({ onOpenMobileMenu }) {
   const navigate = useNavigate();
   const { logout } = useAuth();
   const {
-    posts,
     communities,
     activeUser,
     isAuthenticated,
@@ -40,7 +39,7 @@ export default function Navbar({ onOpenMobileMenu }) {
 
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [liveResults, setLiveResults] = useState({ communities: [], users: [] });
+  const [liveResults, setLiveResults] = useState({ communities: [], users: [], posts: [] });
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -88,7 +87,7 @@ export default function Navbar({ onOpenMobileMenu }) {
 
   useEffect(() => {
     if (!trimmed) {
-      setLiveResults({ communities: [], users: [] });
+      setLiveResults({ communities: [], users: [], posts: [] });
       return undefined;
     }
 
@@ -103,11 +102,12 @@ export default function Navbar({ onOpenMobileMenu }) {
           setLiveResults({
             communities: res?.data?.communities || [],
             users: res?.data?.users || [],
+            posts: res?.data?.posts || [],
           });
         }
       } catch (err) {
         if (err?.name !== 'AbortError') {
-          setLiveResults({ communities: [], users: [] });
+          setLiveResults({ communities: [], users: [], posts: [] });
         }
       }
     }, 250);
@@ -125,20 +125,14 @@ export default function Navbar({ onOpenMobileMenu }) {
       : lower
         ? communities
             .filter(
-              (c) => c.name.toLowerCase().includes(lower) || c.title.toLowerCase().includes(lower)
+              (c) =>
+                c.name.toLowerCase().includes(lower) ||
+                (c.title || '').toLowerCase().includes(lower)
             )
             .slice(0, 3)
         : [];
   const matchedUsers = liveResults.users.slice(0, 3);
-  const matchedPosts = lower
-    ? posts
-        .filter(
-          (p) =>
-            p.title.toLowerCase().includes(lower) ||
-            p.community.name.toLowerCase().includes(lower)
-        )
-        .slice(0, 3)
-    : [];
+  const matchedPosts = liveResults.posts.slice(0, 3);
 
   function handleSearchSubmit(event) {
     event.preventDefault();
@@ -235,7 +229,7 @@ export default function Navbar({ onOpenMobileMenu }) {
                       className="flex items-center justify-between rounded-xl px-2.5 py-2 text-sm transition hover:bg-hive-nectarSoft"
                     >
                       <span className="flex items-center gap-2.5">
-                        <HexAvatar name={hive.name} size="xs" />
+                        <HexAvatar name={hive.name} src={hive.iconUrl} size="xs" />
                         <span className="font-bold text-hive-ink">h/{hive.name}</span>
                         <span className="text-xs text-hive-muted">{hive.title}</span>
                       </span>
@@ -289,13 +283,12 @@ export default function Navbar({ onOpenMobileMenu }) {
                     >
                       <p className="truncate font-semibold text-hive-ink">{post.title}</p>
                       <p className="text-xs text-hive-muted">
-                        h/{post.community.name} · {formatCompact(post.score)} nectar
+                        h/{post.community?.name} · {formatCompact(post.score)} nectar
                       </p>
                     </Link>
                   ))}
                 </div>
               )}
-
               <button
                 type="button"
                 onClick={handleSearchSubmit}
@@ -308,207 +301,225 @@ export default function Navbar({ onOpenMobileMenu }) {
           )}
         </div>
 
-        {/* Right: Create, Notifications, Account */}
+        {/* Right: Create, Notifications, Account / Guest Auth */}
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <Link
-            to="/submit"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-hive-honey px-3.5 text-xs font-bold text-[#FFFDF8] shadow-sm transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
-          >
-            <PlusIcon className="h-4 w-4" />
-            <span className="hidden sm:inline">New Post</span>
-          </Link>
+          {isAuthenticated && activeUser ? (
+            <>
+              <Link
+                to="/submit"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-hive-honey px-3.5 text-xs font-bold text-[#FFFDF8] shadow-sm transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
+              >
+                <PlusIcon className="h-4 w-4" />
+                <span className="hidden sm:inline">New Post</span>
+              </Link>
 
-          {/* Notifications Popover */}
-          <div ref={notifRef} className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setNotifOpen((open) => !open);
-                setAccountOpen(false);
-              }}
-              aria-label="Notifications"
-              aria-expanded={notifOpen}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-transparent text-hive-secondary transition hover:border-hive-border hover:bg-hive-recessed hover:text-hive-ink"
-            >
-              <BellIcon className="h-[18px] w-[18px]" />
-              {unreadCount > 0 && (
-                <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-hive-honey px-1 text-[10px] font-extrabold text-[#FFFDF8] dark:text-[#1F170E]">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-
-            {notifOpen && (
-              <div className="absolute right-0 top-11 z-50 w-80 overflow-hidden rounded-2xl border border-hive-border bg-hive-elevated shadow-hivePop">
-                <div className="flex items-center justify-between border-b border-hive-border px-4 py-3">
-                  <span className="text-sm font-bold text-hive-ink">Buzz & Activity</span>
+              {/* Notifications Popover */}
+              <div ref={notifRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifOpen((open) => !open);
+                    setAccountOpen(false);
+                  }}
+                  aria-label="Notifications"
+                  aria-expanded={notifOpen}
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full border border-transparent text-hive-secondary transition hover:border-hive-border hover:bg-hive-recessed hover:text-hive-ink"
+                >
+                  <BellIcon className="h-[18px] w-[18px]" />
                   {unreadCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={markAllNotificationsRead}
-                      className="text-xs font-bold text-hive-honey hover:underline"
-                    >
-                      Mark all read
-                    </button>
+                    <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-hive-honey px-1 text-[10px] font-extrabold text-[#FFFDF8] dark:text-[#1F170E]">
+                      {unreadCount}
+                    </span>
                   )}
-                </div>
+                </button>
 
-                <div className="max-h-80 divide-y divide-hive-border/60 overflow-y-auto">
-                  {notifications.map((item) => (
-                    <Link
-                      key={item.id}
-                      to={`/post/${item.postId}`}
-                      onClick={() => {
-                        markNotificationRead(item.id);
-                        setNotifOpen(false);
-                      }}
-                      className={`flex items-start gap-3 px-4 py-3 text-xs transition hover:bg-hive-nectarSoft ${
-                        item.read ? 'opacity-80' : 'bg-hive-nectarSoft/60'
-                      }`}
-                    >
-                      <HexAvatar name={item.actor} size="xs" className="mt-0.5" />
-                      <div className="min-w-0 flex-1">
-                        <p className="leading-snug text-hive-ink">
-                          <span className="font-bold">u/{item.actor}</span> {item.message}
-                        </p>
-                        <p className="mt-1 text-[11px] text-hive-muted">
-                          {formatTimeAgo(item.createdAt)}
-                        </p>
-                      </div>
-                      {!item.read && (
-                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-hive-honey" />
+                {notifOpen && (
+                  <div className="absolute right-0 top-11 z-50 w-80 overflow-hidden rounded-2xl border border-hive-border bg-hive-elevated shadow-hivePop">
+                    <div className="flex items-center justify-between border-b border-hive-border px-4 py-3">
+                      <span className="text-sm font-bold text-hive-ink">Buzz & Activity</span>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllNotificationsRead}
+                          className="text-xs font-bold text-hive-honey hover:underline"
+                        >
+                          Mark all read
+                        </button>
                       )}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+                    </div>
 
-          {/* Account Menu */}
-          <div ref={accountRef} className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setAccountOpen((open) => !open);
-                setNotifOpen(false);
-              }}
-              aria-label="Account menu"
-              aria-expanded={accountOpen}
-              className="flex h-9 items-center gap-2 rounded-full border border-hive-border bg-hive-surface pl-1.5 pr-2.5 transition hover:border-hive-borderStrong hover:bg-hive-recessed/60"
-            >
-              <HexAvatar
-                name={activeUser?.displayName || activeUser?.username || 'A'}
-                src={activeUser?.avatarUrl}
-                size="xs"
-              />
-              <div className="hidden text-left leading-tight md:block">
-                <div className="max-w-[100px] truncate text-xs font-bold text-hive-ink">
-                  {activeUser?.displayName || activeUser?.username}
-                </div>
-                <div className="tabular-nums text-[10px] font-semibold text-hive-honey">
-                  {formatCompact(totalNectar)} nectar
-                </div>
+                    {notifications.length === 0 ? (
+                      <div className="px-4 py-8 text-center text-xs text-hive-muted">
+                        <p className="font-semibold text-hive-secondary">No notifications yet</p>
+                        <p className="mt-1">Replies and activity will appear here.</p>
+                      </div>
+                    ) : (
+                      <div className="max-h-80 divide-y divide-hive-border/60 overflow-y-auto">
+                        {notifications.map((item) => (
+                          <Link
+                            key={item.id}
+                            to={`/post/${item.postId}`}
+                            onClick={() => {
+                              markNotificationRead(item.id);
+                              setNotifOpen(false);
+                            }}
+                            className={`flex items-start gap-3 px-4 py-3 text-xs transition hover:bg-hive-nectarSoft ${
+                              item.read ? 'opacity-80' : 'bg-hive-nectarSoft/60'
+                            }`}
+                          >
+                            <HexAvatar name={item.actor} size="xs" className="mt-0.5" />
+                            <div className="min-w-0 flex-1">
+                              <p className="leading-snug text-hive-ink">
+                                <span className="font-bold">u/{item.actor}</span> {item.message}
+                              </p>
+                              <p className="mt-1 text-[11px] text-hive-muted">
+                                {formatTimeAgo(item.createdAt)}
+                              </p>
+                            </div>
+                            {!item.read && (
+                              <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-hive-honey" />
+                            )}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-              <ChevronDownIcon className="h-3.5 w-3.5 text-hive-muted" />
-            </button>
 
-            {accountOpen && (
-              <div className="absolute right-0 top-11 z-50 w-64 overflow-hidden rounded-2xl border border-hive-border bg-hive-elevated shadow-hivePop">
-                <div className="border-b border-hive-border bg-hive-nectarSoft/60 px-4 py-3">
-                  <div className="flex items-center gap-2.5">
-                    <HexAvatar
-                      name={activeUser?.displayName || activeUser?.username}
-                      src={activeUser?.avatarUrl}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-hive-ink">
-                        {activeUser?.displayName || activeUser?.username}
-                      </p>
-                      <p className="truncate text-xs text-hive-muted">
-                        u/{activeUser?.username}
-                        {!isAuthenticated && ' · Preview'}
-                      </p>
+              {/* Account Menu */}
+              <div ref={accountRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen((open) => !open);
+                    setNotifOpen(false);
+                  }}
+                  aria-label="Account menu"
+                  aria-expanded={accountOpen}
+                  className="flex h-9 items-center gap-2 rounded-full border border-hive-border bg-hive-surface pl-1.5 pr-2.5 transition hover:border-hive-borderStrong hover:bg-hive-recessed/60"
+                >
+                  <HexAvatar
+                    name={activeUser.displayName || activeUser.username}
+                    src={activeUser.avatarUrl}
+                    size="xs"
+                  />
+                  <div className="hidden text-left leading-tight md:block">
+                    <div className="max-w-[100px] truncate text-xs font-bold text-hive-ink">
+                      {activeUser.displayName || activeUser.username}
+                    </div>
+                    <div className="tabular-nums text-[10px] font-semibold text-hive-honey">
+                      {formatCompact(totalNectar)} nectar
                     </div>
                   </div>
-                </div>
+                  <ChevronDownIcon className="h-3.5 w-3.5 text-hive-muted" />
+                </button>
 
-                <div className="p-1.5 text-sm">
-                  <Link
-                    to={`/u/${activeUser?.username}`}
-                    onClick={() => setAccountOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-hive-ink transition hover:bg-hive-recessed"
-                  >
-                    <UserIcon className="h-4 w-4 text-hive-muted" />
-                    <span>My Profile</span>
-                  </Link>
-                  <Link
-                    to="/saved"
-                    onClick={() => setAccountOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-hive-ink transition hover:bg-hive-recessed"
-                  >
-                    <BookmarkIcon className="h-4 w-4 text-hive-muted" />
-                    <span>Saved Posts</span>
-                  </Link>
-                  <Link
-                    to="/settings"
-                    onClick={() => setAccountOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-hive-ink transition hover:bg-hive-recessed"
-                  >
-                    <SettingsIcon className="h-4 w-4 text-hive-muted" />
-                    <span>Settings & Account</span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={toggleTheme}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 font-medium text-hive-ink transition hover:bg-hive-recessed"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      {prefs.theme === 'dark' ? (
-                        <SunIcon className="h-4 w-4 text-hive-gold" />
-                      ) : (
-                        <MoonIcon className="h-4 w-4 text-hive-muted" />
-                      )}
-                      <span>
-                        {prefs.theme === 'dark' ? 'Golden Light Mode' : 'Midnight Hive Dark'}
-                      </span>
-                    </span>
-                  </button>
-                </div>
-
-                <div className="border-t border-hive-border p-1.5 text-sm">
-                  {isAuthenticated ? (
-                    <button
-                      type="button"
-                      onClick={handleLogout}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-red-600 transition hover:bg-red-50 dark:hover:bg-red-950/40"
-                    >
-                      <LogOutIcon className="h-4 w-4" />
-                      <span>Sign Out</span>
-                    </button>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-1.5 p-1">
-                      <Link
-                        to="/login"
-                        onClick={() => setAccountOpen(false)}
-                        className="rounded-xl border border-hive-border py-1.5 text-center text-xs font-bold text-hive-ink transition hover:bg-hive-recessed"
-                      >
-                        Sign in
-                      </Link>
-                      <Link
-                        to="/signup"
-                        onClick={() => setAccountOpen(false)}
-                        className="rounded-xl bg-hive-honey py-1.5 text-center text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
-                      >
-                        Join Hive
-                      </Link>
+                {accountOpen && (
+                  <div className="absolute right-0 top-11 z-50 w-64 overflow-hidden rounded-2xl border border-hive-border bg-hive-elevated shadow-hivePop">
+                    <div className="border-b border-hive-border bg-hive-nectarSoft/60 px-4 py-3">
+                      <div className="flex items-center gap-2.5">
+                        <HexAvatar
+                          name={activeUser.displayName || activeUser.username}
+                          src={activeUser.avatarUrl}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-hive-ink">
+                            {activeUser.displayName || activeUser.username}
+                          </p>
+                          <p className="truncate text-xs text-hive-muted">
+                            u/{activeUser.username}
+                          </p>
+                        </div>
+                      </div>
                     </div>
-                  )}
-                </div>
+
+                    <div className="p-1.5 text-sm">
+                      <Link
+                        to={`/u/${activeUser.username}`}
+                        onClick={() => setAccountOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-hive-ink transition hover:bg-hive-recessed"
+                      >
+                        <UserIcon className="h-4 w-4 text-hive-muted" />
+                        <span>My Profile</span>
+                      </Link>
+                      <Link
+                        to="/saved"
+                        onClick={() => setAccountOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-hive-ink transition hover:bg-hive-recessed"
+                      >
+                        <BookmarkIcon className="h-4 w-4 text-hive-muted" />
+                        <span>Saved Posts</span>
+                      </Link>
+                      <Link
+                        to="/settings"
+                        onClick={() => setAccountOpen(false)}
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-hive-ink transition hover:bg-hive-recessed"
+                      >
+                        <SettingsIcon className="h-4 w-4 text-hive-muted" />
+                        <span>Settings & Account</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={toggleTheme}
+                        className="flex w-full items-center justify-between rounded-xl px-3 py-2 font-medium text-hive-ink transition hover:bg-hive-recessed"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          {prefs.theme === 'dark' ? (
+                            <SunIcon className="h-4 w-4 text-hive-gold" />
+                          ) : (
+                            <MoonIcon className="h-4 w-4 text-hive-muted" />
+                          )}
+                          <span>
+                            {prefs.theme === 'dark' ? 'Golden Light Mode' : 'Midnight Hive Dark'}
+                          </span>
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="border-t border-hive-border p-1.5 text-sm">
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-red-600 transition hover:bg-red-50 dark:hover:bg-red-950/40"
+                      >
+                        <LogOutIcon className="h-4 w-4" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={prefs.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-hive-border text-hive-secondary transition hover:bg-hive-recessed hover:text-hive-ink"
+              >
+                {prefs.theme === 'dark' ? (
+                  <SunIcon className="h-4 w-4 text-hive-gold" />
+                ) : (
+                  <MoonIcon className="h-4 w-4" />
+                )}
+              </button>
+              <Link
+                to="/login"
+                className="inline-flex h-9 items-center rounded-full border border-hive-border px-3.5 text-xs font-bold text-hive-ink transition hover:bg-hive-recessed"
+              >
+                Sign In
+              </Link>
+              <Link
+                to="/signup"
+                className="inline-flex h-9 items-center rounded-full bg-hive-honey px-3.5 text-xs font-bold text-[#FFFDF8] shadow-sm transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
+              >
+                Join Hive
+              </Link>
+            </>
+          )}
         </div>
       </div>
     </header>

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { socialService } from '../api/socialService.js';
 import HexAvatar from '../components/HexAvatar.jsx';
-import { SearchIcon } from '../components/Icons.jsx';
+import { AlertCircleIcon, SearchIcon } from '../components/Icons.jsx';
 import PostCard from '../components/PostCard.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { formatCompact } from '../utils/formatters.js';
+import { applyPostMutationToList } from '../utils/hiveHelpers.js';
 
 const VALID_TABS = new Set(['all', 'posts', 'communities', 'users']);
 
@@ -15,13 +16,14 @@ export default function SearchPage() {
   const rawType = searchParams.get('type') || 'all';
   const tab = VALID_TABS.has(rawType) ? rawType : 'all';
 
-  const { toggleJoinCommunity, communities: storeCommunities } = useHive();
+  const { toggleJoinCommunity, communities: storeCommunities, subscribePostEvents } = useHive();
 
   const [inputValue, setInputValue] = useState(initialQuery);
   const [results, setResults] = useState({ posts: [], communities: [], users: [] });
   const [pagination, setPagination] = useState({ nextCursor: null, hasMore: false, limit: 20 });
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState(null);
 
   const apiType = tab === 'communities' || tab === 'users' ? tab : 'all';
 
@@ -30,6 +32,9 @@ export default function SearchPage() {
       if (!initialQuery) {
         setResults({ posts: [], communities: [], users: [] });
         setPagination({ nextCursor: null, hasMore: false, limit: 20 });
+        setError(null);
+        setLoading(false);
+        setLoadingMore(false);
         return;
       }
 
@@ -37,6 +42,7 @@ export default function SearchPage() {
         setLoadingMore(true);
       } else {
         setLoading(true);
+        setError(null);
       }
 
       try {
@@ -66,7 +72,10 @@ export default function SearchPage() {
         setPagination(res?.pagination || { nextCursor: null, hasMore: false, limit: 20 });
       } catch (err) {
         if (err?.name !== 'AbortError') {
-          if (!append) setResults({ posts: [], communities: [], users: [] });
+          if (!append) {
+            setResults({ posts: [], communities: [], users: [] });
+            setError(err);
+          }
         }
       } finally {
         if (!signal?.aborted) {
@@ -84,6 +93,15 @@ export default function SearchPage() {
     runSearch({ signal: controller.signal });
     return () => controller.abort();
   }, [initialQuery, runSearch]);
+
+  useEffect(() => {
+    return subscribePostEvents((event) => {
+      setResults((prev) => ({
+        ...prev,
+        posts: applyPostMutationToList(prev.posts, event),
+      }));
+    });
+  }, [subscribePostEvents]);
 
   function handleSubmit(event) {
     event.preventDefault();
@@ -167,6 +185,23 @@ export default function SearchPage() {
           <div className="h-24 rounded-2xl bg-hive-surface" />
           <div className="h-24 rounded-2xl bg-hive-surface" />
         </div>
+      ) : error ? (
+        <div className="rounded-2xl border border-red-200 bg-hive-surface p-10 text-center shadow-hive dark:border-red-900/50">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300">
+            <AlertCircleIcon className="h-6 w-6" />
+          </div>
+          <h2 className="mt-3 text-base font-bold text-hive-ink">Search failed</h2>
+          <p className="mt-1 text-sm text-hive-muted">
+            {error.message || 'Could not reach the search service.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => runSearch()}
+            className="mt-4 rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] dark:text-[#1F170E]"
+          >
+            Retry
+          </button>
+        </div>
       ) : totalCount === 0 ? (
         <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
           <h2 className="text-base font-bold text-hive-ink">No matches found</h2>
@@ -194,7 +229,7 @@ export default function SearchPage() {
                       className="flex items-center justify-between gap-3 rounded-2xl border border-hive-border bg-hive-surface p-3.5 shadow-hive"
                     >
                       <Link to={`/h/${hive.name}`} className="flex min-w-0 items-center gap-3">
-                        <HexAvatar name={hive.name} size="sm" />
+                        <HexAvatar name={hive.name} src={hive.iconUrl} size="sm" />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-bold text-hive-ink">h/{hive.name}</p>
                           <p className="truncate text-xs text-hive-muted">
@@ -204,7 +239,7 @@ export default function SearchPage() {
                       </Link>
                       <button
                         type="button"
-                        onClick={() => toggleJoinCommunity(hive.name)}
+                        onClick={() => toggleJoinCommunity(hive.name, liveHive.isMember)}
                         className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition ${
                           liveHive.isMember
                             ? 'border border-hive-border bg-hive-recessed text-hive-ink'
@@ -242,7 +277,9 @@ export default function SearchPage() {
                       <p className="truncate text-xs text-hive-muted">
                         u/{person.username}
                         {person.karma
-                          ? ` · ${formatCompact((person.karma.post || 0) + (person.karma.comment || 0))} nectar`
+                          ? ` · ${formatCompact(
+                              (person.karma.post || 0) + (person.karma.comment || 0)
+                            )} nectar`
                           : ''}
                       </p>
                     </div>

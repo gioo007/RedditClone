@@ -33,8 +33,8 @@ function SidebarLink({ to, icon, label, end = false, onClick }) {
 }
 
 export default function Sidebar({ mobileOpen, onCloseMobile }) {
-  const { communities, activeUser } = useHive();
-  const joinedHives = communities.filter((c) => c.isMember);
+  const { communities, activeUser, isAuthenticated } = useHive();
+  const joinedHives = isAuthenticated ? communities.filter((c) => c.isMember) : [];
 
   const navContent = (
     <nav aria-label="Primary navigation" className="flex h-full flex-col gap-5 px-3 py-4">
@@ -49,7 +49,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
         <SidebarLink
           to="/popular"
           icon={<FlameIcon className="h-[18px] w-[18px] shrink-0" />}
-          label="Buzzing"
+          label="Popular"
           onClick={onCloseMobile}
         />
         <SidebarLink
@@ -82,7 +82,18 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
         </div>
 
         <div className="space-y-1">
-          {joinedHives.length === 0 ? (
+          {!isAuthenticated ? (
+            <p className="px-3 py-1.5 text-xs text-hive-muted">
+              <Link
+                to="/login"
+                onClick={onCloseMobile}
+                className="font-bold text-hive-honey hover:underline"
+              >
+                Sign in
+              </Link>{' '}
+              to pin your joined hives here.
+            </p>
+          ) : joinedHives.length === 0 ? (
             <p className="px-3 py-1.5 text-xs text-hive-muted">
               Join a hive in Explore to pin it here.
             </p>
@@ -100,7 +111,12 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
                   }`
                 }
               >
-                <HexAvatar name={hive.name} size="xs" accent={hive.accentColor} />
+                <HexAvatar
+                  name={hive.name}
+                  src={hive.iconUrl}
+                  size="xs"
+                  accent={hive.accentColor}
+                />
                 <span className="truncate">h/{hive.name}</span>
               </NavLink>
             ))
@@ -108,13 +124,22 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
         </div>
       </div>
 
-      <div className="mt-auto border-t border-hive-border pt-4 space-y-1">
-        <SidebarLink
-          to={`/u/${activeUser?.username || 'alice_dev'}`}
-          icon={<UserIcon className="h-[18px] w-[18px] shrink-0" />}
-          label="Profile"
-          onClick={onCloseMobile}
-        />
+      <div className="mt-auto space-y-1 border-t border-hive-border pt-4">
+        {isAuthenticated && activeUser ? (
+          <SidebarLink
+            to={`/u/${activeUser.username}`}
+            icon={<UserIcon className="h-[18px] w-[18px] shrink-0" />}
+            label="Profile"
+            onClick={onCloseMobile}
+          />
+        ) : (
+          <SidebarLink
+            to="/login"
+            icon={<UserIcon className="h-[18px] w-[18px] shrink-0" />}
+            label="Sign In"
+            onClick={onCloseMobile}
+          />
+        )}
         <SidebarLink
           to="/settings"
           icon={<SettingsIcon className="h-[18px] w-[18px] shrink-0" />}

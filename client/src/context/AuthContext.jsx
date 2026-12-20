@@ -7,21 +7,40 @@ import {
   useRef,
   useState,
 } from 'react';
+import { configureAuthHandlers } from '../api/httpClient.js';
 import api, { setAccessToken } from '../api/index.js';
-import { handleMockRequest } from '../api/mockAdapter.js';
 
 const AuthContext = createContext(null);
-
-function isBackendUnreachable(err) {
-  return err?.name === 'TypeError' || err?.statusCode === 502 || err?.statusCode === 503;
-}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
+  const [sessionExpiredCount, setSessionExpiredCount] = useState(0);
   const authRequestId = useRef(0);
+
+  useEffect(() => {
+    configureAuthHandlers({
+      onRefreshSuccess: (data) => {
+        if (!data?.token) return;
+        setToken(data.token);
+        if (data.user) {
+          setUser(data.user);
+        }
+        setAuthError(null);
+      },
+      onRefreshFailure: () => {
+        setToken(null);
+        setUser(null);
+        setSessionExpiredCount((count) => count + 1);
+      },
+    });
+
+    return () => {
+      configureAuthHandlers({ onRefreshSuccess: null, onRefreshFailure: null });
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -33,11 +52,16 @@ export function AuthProvider({ children }) {
         setAccessToken(res.data.token);
         setToken(res.data.token);
         setUser(res.data.user);
+        setAuthError(null);
       })
       .catch((err) => {
         if (!active || requestId !== authRequestId.current) return;
-        if (err.statusCode !== 401 && !isBackendUnreachable(err)) setAuthError(err);
+        if (err?.statusCode !== 401) {
+          setAuthError(err);
+        }
         setAccessToken(null);
+        setToken(null);
+        setUser(null);
       })
       .finally(() => {
         if (active && requestId === authRequestId.current) setIsLoading(false);
@@ -51,16 +75,7 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (credentials) => {
     authRequestId.current += 1;
     setIsLoading(false);
-    let res;
-    try {
-      res = await api.auth.login(credentials);
-    } catch (err) {
-      if (isBackendUnreachable(err)) {
-        res = await handleMockRequest('/auth/login', { method: 'POST', body: credentials });
-      } else {
-        throw err;
-      }
-    }
+    const res = await api.auth.login(credentials);
     setAccessToken(res.data.token);
     setToken(res.data.token);
     setUser(res.data.user);
@@ -71,16 +86,7 @@ export function AuthProvider({ children }) {
   const register = useCallback(async (payload) => {
     authRequestId.current += 1;
     setIsLoading(false);
-    let res;
-    try {
-      res = await api.auth.register(payload);
-    } catch (err) {
-      if (isBackendUnreachable(err)) {
-        res = await handleMockRequest('/auth/register', { method: 'POST', body: payload });
-      } else {
-        throw err;
-      }
-    }
+    const res = await api.auth.register(payload);
     setAccessToken(res.data.token);
     setToken(res.data.token);
     setUser(res.data.user);
@@ -108,13 +114,14 @@ export function AuthProvider({ children }) {
       token,
       isLoading,
       authError,
+      sessionExpiredCount,
       isAuthenticated: Boolean(token),
       setUser,
       login,
       register,
       logout,
     }),
-    [user, token, isLoading, authError, login, register, logout]
+    [user, token, isLoading, authError, sessionExpiredCount, login, register, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

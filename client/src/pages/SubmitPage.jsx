@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import HexAvatar from '../components/HexAvatar.jsx';
 import { FileTextIcon, ImageIcon, LinkIcon } from '../components/Icons.jsx';
@@ -7,14 +7,14 @@ import { useHive } from '../context/HiveContext.jsx';
 export default function SubmitPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { communities, createPost } = useHive();
+  const { communities, createPost, isAuthenticated } = useHive();
 
-  const initialHive = searchParams.get('hive') || communities[0]?.name || 'webdev';
+  const paramHive = searchParams.get('hive') || '';
   const initialType = ['text', 'link', 'image'].includes(searchParams.get('type'))
     ? searchParams.get('type')
     : 'text';
 
-  const [hiveName, setHiveName] = useState(initialHive);
+  const [hiveName, setHiveName] = useState(paramHive || communities[0]?.name || '');
   const [type, setType] = useState(initialType);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -23,10 +23,47 @@ export default function SubmitPage() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!hiveName && communities.length > 0) {
+      setHiveName(paramHive || communities[0].name);
+    }
+  }, [hiveName, communities, paramHive]);
+
+  if (!isAuthenticated) {
+    return (
+      <main className="mx-auto max-w-2xl">
+        <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center shadow-hive">
+          <h1 className="text-lg font-extrabold text-hive-ink">Sign in to create a post</h1>
+          <p className="mt-1 text-sm text-hive-muted">
+            You need a HivePost account to publish discussions, links, or images.
+          </p>
+          <div className="mt-5 flex justify-center gap-2.5">
+            <Link
+              to="/login"
+              className="rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] hover:bg-hive-honeyHover dark:text-[#1F170E]"
+            >
+              Sign In
+            </Link>
+            <Link
+              to="/signup"
+              className="rounded-full border border-hive-border px-5 py-2 text-xs font-bold text-hive-ink hover:bg-hive-recessed"
+            >
+              Create Account
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
 
+    if (!hiveName) {
+      setError('Choose a hive before publishing.');
+      return;
+    }
     if (!title.trim()) {
       setError('Give your post a clear title.');
       return;
@@ -79,18 +116,22 @@ export default function SubmitPage() {
             Choose a Hive
           </label>
           <div className="mt-2 flex items-center gap-3">
-            <HexAvatar name={hiveName} size="sm" />
+            <HexAvatar name={hiveName || 'H'} size="sm" />
             <select
               id="post-hive"
               value={hiveName}
               onChange={(e) => setHiveName(e.target.value)}
               className="h-10 flex-1 rounded-xl border border-hive-border bg-hive-elevated px-3 text-sm font-semibold text-hive-ink focus:border-hive-honey focus:outline-none sm:max-w-xs"
             >
-              {communities.map((c) => (
-                <option key={c._id} value={c.name}>
-                  h/{c.name} — {c.title}
-                </option>
-              ))}
+              {communities.length === 0 ? (
+                <option value="">No communities available</option>
+              ) : (
+                communities.map((c) => (
+                  <option key={c._id} value={c.name}>
+                    h/{c.name} — {c.title}
+                  </option>
+                ))
+              )}
             </select>
           </div>
         </div>

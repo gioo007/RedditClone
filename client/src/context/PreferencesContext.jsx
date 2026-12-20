@@ -2,10 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 const STORAGE_KEY = 'hivepost_preferences_v1';
 
+const VALID_SORTS = new Set(['new', 'top']);
+
 const DEFAULT_PREFS = {
   theme: 'light', // 'light' | 'dark'
   density: 'comfortable', // 'comfortable' | 'compact'
-  defaultSort: 'hot', // 'hot' | 'new' | 'top'
+  defaultSort: 'new', // 'new' | 'top'
   showAiSummaries: true,
   notifications: {
     replies: true,
@@ -26,9 +28,13 @@ function readInitialPrefs() {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_PREFS;
     const parsed = JSON.parse(raw);
+    const normalizedSort = VALID_SORTS.has(parsed.defaultSort)
+      ? parsed.defaultSort
+      : DEFAULT_PREFS.defaultSort;
     return {
       ...DEFAULT_PREFS,
       ...parsed,
+      defaultSort: normalizedSort,
       notifications: { ...DEFAULT_PREFS.notifications, ...(parsed.notifications || {}) },
       privacy: { ...DEFAULT_PREFS.privacy, ...(parsed.privacy || {}) },
     };
@@ -57,7 +63,13 @@ export function PreferencesProvider({ children }) {
   }, [prefs]);
 
   const updatePrefs = useCallback((patch) => {
-    setPrefs((prev) => ({ ...prev, ...patch }));
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      if (!VALID_SORTS.has(next.defaultSort)) {
+        next.defaultSort = DEFAULT_PREFS.defaultSort;
+      }
+      return next;
+    });
   }, []);
 
   const toggleTheme = useCallback(() => {

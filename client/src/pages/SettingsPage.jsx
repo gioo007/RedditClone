@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import HexAvatar from '../components/HexAvatar.jsx';
 import {
@@ -60,7 +60,9 @@ export default function SettingsPage() {
 
   const initialTab = SETTINGS_TABS.some((t) => t.id === searchParams.get('tab'))
     ? searchParams.get('tab')
-    : 'profile';
+    : isAuthenticated
+      ? 'profile'
+      : 'appearance';
   const [activeTab, setActiveTab] = useState(initialTab);
 
   // Profile form
@@ -70,11 +72,12 @@ export default function SettingsPage() {
   const [bannerUrl, setBannerUrl] = useState(activeUser?.bannerUrl || '');
   const [savingProfile, setSavingProfile] = useState(false);
 
-  // Account password form
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
+  useEffect(() => {
+    setDisplayName(activeUser?.displayName || '');
+    setBio(activeUser?.bio || '');
+    setAvatarUrl(activeUser?.avatarUrl || '');
+    setBannerUrl(activeUser?.bannerUrl || '');
+  }, [activeUser?.displayName, activeUser?.bio, activeUser?.avatarUrl, activeUser?.bannerUrl]);
 
   function selectTab(tabId) {
     setActiveTab(tabId);
@@ -96,27 +99,6 @@ export default function SettingsPage() {
     } finally {
       setSavingProfile(false);
     }
-  }
-
-  function handlePasswordSubmit(event) {
-    event.preventDefault();
-    setPasswordError('');
-    if (!currentPassword) {
-      setPasswordError('Enter your current password.');
-      return;
-    }
-    if (newPassword.length < 12) {
-      setPasswordError('New password must be at least 12 characters.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError('New passwords do not match.');
-      return;
-    }
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    pushToast('Password security preferences updated');
   }
 
   async function handleSignOut() {
@@ -161,102 +143,130 @@ export default function SettingsPage() {
 
         {/* Active Panel */}
         <section className="md:col-span-8 lg:col-span-9">
-          {activeTab === 'profile' && (
-            <form
-              onSubmit={handleSaveProfile}
-              className="space-y-5 rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6"
-            >
-              <div className="flex items-center justify-between gap-4 border-b border-hive-border pb-4">
-                <div className="flex items-center gap-3.5">
-                  <HexAvatar name={displayName || activeUser?.username} src={avatarUrl} size="lg" />
+          {activeTab === 'profile' &&
+            (isAuthenticated && activeUser ? (
+              <form
+                onSubmit={handleSaveProfile}
+                className="space-y-5 rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6"
+              >
+                <div className="flex items-center justify-between gap-4 border-b border-hive-border pb-4">
+                  <div className="flex items-center gap-3.5">
+                    <HexAvatar
+                      name={displayName || activeUser.username}
+                      src={avatarUrl}
+                      size="lg"
+                    />
+                    <div>
+                      <h2 className="text-base font-extrabold text-hive-ink">Public Profile</h2>
+                      <p className="text-xs text-hive-muted">
+                        Shown across hives, posts, and comments for u/{activeUser.username}.
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    to={`/u/${activeUser.username}`}
+                    className="hidden rounded-full border border-hive-border px-3.5 py-1.5 text-xs font-bold text-hive-ink hover:bg-hive-recessed sm:inline-block"
+                  >
+                    View Profile
+                  </Link>
+                </div>
+
+                <div>
+                  <label htmlFor="pref-display-name" className="text-sm font-bold text-hive-ink">
+                    Display Name
+                  </label>
+                  <input
+                    id="pref-display-name"
+                    type="text"
+                    maxLength={50}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="How your name appears in threads"
+                    className="mt-1.5 h-11 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="pref-bio" className="text-sm font-bold text-hive-ink">
+                      Bio
+                    </label>
+                    <span className="tabular-nums text-xs text-hive-muted">{bio.length}/500</span>
+                  </div>
+                  <textarea
+                    id="pref-bio"
+                    rows={4}
+                    maxLength={500}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Tell fellow hive members what you build, collect, or care about…"
+                    className="mt-1.5 w-full rounded-xl border border-hive-border bg-hive-elevated p-3.5 text-sm leading-relaxed text-hive-ink focus:border-hive-honey focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <h2 className="text-base font-extrabold text-hive-ink">Public Profile</h2>
-                    <p className="text-xs text-hive-muted">
-                      Shown across hives, posts, and comments for u/{activeUser?.username}.
-                    </p>
+                    <label htmlFor="pref-avatar" className="text-sm font-bold text-hive-ink">
+                      Avatar Image URL
+                    </label>
+                    <input
+                      id="pref-avatar"
+                      type="url"
+                      value={avatarUrl}
+                      onChange={(e) => setAvatarUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="mt-1.5 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="pref-banner" className="text-sm font-bold text-hive-ink">
+                      Banner Image URL
+                    </label>
+                    <input
+                      id="pref-banner"
+                      type="url"
+                      value={bannerUrl}
+                      onChange={(e) => setBannerUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="mt-1.5 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
+                    />
                   </div>
                 </div>
-                <Link
-                  to={`/u/${activeUser?.username}`}
-                  className="hidden rounded-full border border-hive-border px-3.5 py-1.5 text-xs font-bold text-hive-ink hover:bg-hive-recessed sm:inline-block"
-                >
-                  View Profile
-                </Link>
-              </div>
 
-              <div>
-                <label htmlFor="pref-display-name" className="text-sm font-bold text-hive-ink">
-                  Display Name
-                </label>
-                <input
-                  id="pref-display-name"
-                  type="text"
-                  maxLength={50}
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="How your name appears in threads"
-                  className="mt-1.5 h-11 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between">
-                  <label htmlFor="pref-bio" className="text-sm font-bold text-hive-ink">
-                    Bio
-                  </label>
-                  <span className="tabular-nums text-xs text-hive-muted">{bio.length}/500</span>
+                <div className="flex justify-end border-t border-hive-border pt-4">
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="rounded-full bg-hive-honey px-6 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover disabled:opacity-50 dark:text-[#1F170E]"
+                  >
+                    {savingProfile ? 'Saving…' : 'Save Profile'}
+                  </button>
                 </div>
-                <textarea
-                  id="pref-bio"
-                  rows={4}
-                  maxLength={500}
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  placeholder="Tell fellow hive members what you build, collect, or care about…"
-                  className="mt-1.5 w-full rounded-xl border border-hive-border bg-hive-elevated p-3.5 text-sm leading-relaxed text-hive-ink focus:border-hive-honey focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="pref-avatar" className="text-sm font-bold text-hive-ink">
-                    Avatar Image URL
-                  </label>
-                  <input
-                    id="pref-avatar"
-                    type="url"
-                    value={avatarUrl}
-                    onChange={(e) => setAvatarUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="mt-1.5 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="pref-banner" className="text-sm font-bold text-hive-ink">
-                    Banner Image URL
-                  </label>
-                  <input
-                    id="pref-banner"
-                    type="url"
-                    value={bannerUrl}
-                    onChange={(e) => setBannerUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="mt-1.5 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
-                  />
+              </form>
+            ) : (
+              <div className="rounded-2xl border border-hive-border bg-hive-surface p-8 text-center shadow-hive">
+                <h2 className="text-base font-extrabold text-hive-ink">
+                  Sign in to edit your profile
+                </h2>
+                <p className="mt-1 text-xs text-hive-muted">
+                  Profile updates are saved to your HivePost account.
+                </p>
+                <div className="mt-4 flex justify-center gap-2.5">
+                  <Link
+                    to="/login"
+                    className="rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] hover:bg-hive-honeyHover dark:text-[#1F170E]"
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    to="/signup"
+                    className="rounded-full border border-hive-border px-5 py-2 text-xs font-bold text-hive-ink hover:bg-hive-recessed"
+                  >
+                    Create Account
+                  </Link>
                 </div>
               </div>
-
-              <div className="flex justify-end border-t border-hive-border pt-4">
-                <button
-                  type="submit"
-                  disabled={savingProfile}
-                  className="rounded-full bg-hive-honey px-6 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover disabled:opacity-50 dark:text-[#1F170E]"
-                >
-                  {savingProfile ? 'Saving…' : 'Save Profile'}
-                </button>
-              </div>
-            </form>
-          )}
+            ))}
 
           {activeTab === 'account' && (
             <div className="space-y-5">
@@ -272,25 +282,32 @@ export default function SettingsPage() {
                     className={`rounded-full px-3 py-1 text-xs font-bold ${
                       isAuthenticated
                         ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        : 'bg-hive-nectar text-hive-honey'
+                        : 'bg-hive-recessed text-hive-muted'
                     }`}
                   >
-                    {isAuthenticated ? 'Signed In' : 'Preview Session'}
+                    {isAuthenticated ? 'Signed In' : 'Signed Out'}
                   </span>
                 </div>
 
-                <dl className="mt-4 divide-y divide-hive-border text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-                    <dt className="font-semibold text-hive-muted">Username</dt>
-                    <dd className="font-bold text-hive-ink">u/{activeUser?.username}</dd>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-                    <dt className="font-semibold text-hive-muted">Email</dt>
-                    <dd className="font-semibold text-hive-ink">
-                      {activeUser?.email || `${activeUser?.username}@hivepost.app`}
-                    </dd>
-                  </div>
-                </dl>
+                {isAuthenticated && activeUser ? (
+                  <dl className="mt-4 divide-y divide-hive-border text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+                      <dt className="font-semibold text-hive-muted">Username</dt>
+                      <dd className="font-bold text-hive-ink">u/{activeUser.username}</dd>
+                    </div>
+                    {activeUser.email && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+                        <dt className="font-semibold text-hive-muted">Email</dt>
+                        <dd className="font-semibold text-hive-ink">{activeUser.email}</dd>
+                      </div>
+                    )}
+                  </dl>
+                ) : (
+                  <p className="mt-4 text-xs text-hive-muted">
+                    You are currently browsing as a guest. Sign in or create an account to post,
+                    comment, and vote.
+                  </p>
+                )}
 
                 <div className="mt-4 flex flex-wrap gap-2.5 border-t border-hive-border pt-4">
                   {isAuthenticated ? (
@@ -321,71 +338,68 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <form
-                onSubmit={handlePasswordSubmit}
-                className="space-y-4 rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6"
-              >
-                <div>
-                  <h2 className="text-base font-extrabold text-hive-ink">Password & Security</h2>
-                  <p className="text-xs text-hive-muted">
-                    Use at least 12 characters to keep your hive account protected.
-                  </p>
+              <div className="space-y-4 rounded-2xl border border-hive-border bg-hive-surface p-5 opacity-80 shadow-hive sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-hive-ink">Password & Security</h2>
+                    <p className="text-xs text-hive-muted">
+                      Self-service password updates are not yet available through the API.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-hive-recessed px-2.5 py-0.5 text-[11px] font-bold text-hive-muted">
+                    Coming soon
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
-                    <label htmlFor="cur-pw" className="text-xs font-bold text-hive-ink">
+                    <label htmlFor="cur-pw" className="text-xs font-bold text-hive-muted">
                       Current Password
                     </label>
                     <input
                       id="cur-pw"
                       type="password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      className="mt-1 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
+                      disabled
+                      placeholder="Unavailable"
+                      className="mt-1 h-10 w-full cursor-not-allowed rounded-xl border border-hive-border bg-hive-recessed/70 px-3 text-sm text-hive-muted"
                     />
                   </div>
                   <div>
-                    <label htmlFor="new-pw" className="text-xs font-bold text-hive-ink">
+                    <label htmlFor="new-pw" className="text-xs font-bold text-hive-muted">
                       New Password
                     </label>
                     <input
                       id="new-pw"
                       type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className="mt-1 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
+                      disabled
+                      placeholder="Unavailable"
+                      className="mt-1 h-10 w-full cursor-not-allowed rounded-xl border border-hive-border bg-hive-recessed/70 px-3 text-sm text-hive-muted"
                     />
                   </div>
                   <div>
-                    <label htmlFor="conf-pw" className="text-xs font-bold text-hive-ink">
+                    <label htmlFor="conf-pw" className="text-xs font-bold text-hive-muted">
                       Confirm Password
                     </label>
                     <input
                       id="conf-pw"
                       type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      className="mt-1 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
+                      disabled
+                      placeholder="Unavailable"
+                      className="mt-1 h-10 w-full cursor-not-allowed rounded-xl border border-hive-border bg-hive-recessed/70 px-3 text-sm text-hive-muted"
                     />
                   </div>
                 </div>
 
-                {passwordError && (
-                  <p role="alert" className="text-xs font-semibold text-red-600">
-                    {passwordError}
-                  </p>
-                )}
-
                 <div className="flex justify-end">
                   <button
-                    type="submit"
-                    className="rounded-full bg-hive-ink px-5 py-2 text-xs font-bold text-hive-surface transition hover:opacity-90"
+                    type="button"
+                    disabled
+                    className="cursor-not-allowed rounded-full bg-hive-recessed px-5 py-2 text-xs font-bold text-hive-muted"
                   >
-                    Update Password
+                    Update Password (Unavailable)
                   </button>
                 </div>
-              </form>
+              </div>
             </div>
           )}
 
@@ -462,7 +476,6 @@ export default function SettingsPage() {
                     onChange={(e) => updatePrefs({ defaultSort: e.target.value })}
                     className="mt-1.5 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
                   >
-                    <option value="hot">Buzzing (Hot)</option>
                     <option value="new">New</option>
                     <option value="top">Top Nectar</option>
                   </select>

@@ -43,13 +43,10 @@ function paginateItems(items, urlObj) {
 function sortPosts(items, sortParam) {
   const list = [...items].filter((item) => !item.isDeleted && !item.isRemoved);
   if (sortParam === 'top') {
-    list.sort((a, b) => b.score - a.score);
-  } else if (sortParam === 'hot') {
-    list.sort((a, b) => {
-      const scoreA = a.score + a.commentCount * 2;
-      const scoreB = b.score + b.commentCount * 2;
-      return scoreB - scoreA;
-    });
+    list.sort(
+      (a, b) =>
+        b.score - a.score || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
   } else {
     list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
@@ -91,9 +88,35 @@ function mockNotFound(message = 'Resource not found') {
   mockError(message, 404, 'NOT_FOUND');
 }
 
+function isCurrentUserModerator(community) {
+  if (!community || !currentUser) return false;
+  if (community.isModerator) return true;
+  if (community.creator?._id === currentUser._id) return true;
+  return Boolean(
+    community.moderators?.some(
+      (mod) => mod._id === currentUser._id || mod.username === currentUser.username
+    )
+  );
+}
+
+function withDynamicModFlag(community) {
+  return {
+    ...community,
+    isModerator: isCurrentUserModerator(community),
+  };
+}
+
+function isValidHttpUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Lightweight mock router matching `docs/openapi.yaml` shapes when `VITE_USE_MOCKS=true`
- * or when falling back for unimplemented backend tracks.
+ * Lightweight mock router matching `docs/openapi.yaml` shapes when `VITE_USE_MOCKS=true`.
  */
 export async function handleMockRequest(path, { method = 'GET', body } = {}) {
   const normalizedMethod = method.toUpperCase();
@@ -209,14 +232,20 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
   if (userCommentsMatch && normalizedMethod === 'GET') {
     const username = decodeURIComponent(userCommentsMatch[1]).toLowerCase();
     const filtered = commentsState
-      .filter((c) => c.author.username.toLowerCase() === username && !c.isDeleted)
+      .filter((c) => c.author.username.toLowerCase() === username && !c.isDeleted && !c.isRemoved)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .map((comment) => {
         const post = postsState.find((p) => p._id === comment.post);
+        const postTitle = post?.title || 'Discussion thread';
+        const communityName = post?.community?.name || 'webdev';
         return {
           ...comment,
-          postTitle: post?.title || 'Discussion thread',
-          communityName: post?.community?.name || 'webdev',
+          postTitle,
+          communityName,
+          postInfo: {
+            title: postTitle,
+            communityName,
+          },
         };
       });
     return paginateItems(filtered, urlObj);
@@ -230,13 +259,33 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     return { success: true, data: found };
   }
 
-  if (normalizedMethod === 'GET' && (pathname === '/feed' || pathname === '/posts')) {
+  if (normalizedMethod === 'GET' && pathname === '/feed') {
+    const joinedNames = new Set(
+      communitiesState.filter((c) => c.isMember).map((c) => c.name.toLowerCase())
+    );
+    const source =
+      joinedNames.size > 0
+        ? postsState.filter((p) => joinedNames.has(p.community.name.toLowerCase()))
+        : postsState;
+    const sorted = sortPosts(source, urlObj.searchParams.get('sort') || 'new');
+    return paginateItems(sorted, urlObj);
+  }
+
+  if (normalizedMethod === 'GET' && pathname === '/posts') {
     const sorted = sortPosts(postsState, urlObj.searchParams.get('sort') || 'new');
     return paginateItems(sorted, urlObj);
   }
 
   if (normalizedMethod === 'GET' && pathname === '/communities') {
-    return paginateItems(communitiesState, urlObj);
+    const memberOnly = urlObj.searchParams.get('memberOnly') === 'true';
+    const sortParam = urlObj.searchParams.get('sort') || 'members';
+    const filtered = memberOnly ? communitiesState.filter((c) => c.isMember) : communitiesState;
+    const sorted = [...filtered].sort((a, b) =>
+      sortParam === 'new'
+        ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        : b.memberCount - a.memberCount
+    );
+    return paginateItems(sorted.map(withDynamicModFlag), urlObj);
   }
 
   if (normalizedMethod === 'POST' && pathname === '/communities') {
@@ -260,16 +309,18 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
       name: rawName,
       title: String(body?.title || rawName).trim(),
       description: String(body?.description || 'A brand new community on HivePost.').trim(),
-      iconUrl: '',
-      bannerUrl: '',
+      iconUrl: String(body?.iconUrl || '').trim(),
+      bannerUrl: String(body?.bannerUrl || '').trim(),
       accentColor: '#E07A00',
       category: String(body?.category || 'Community'),
-      rules: [
-        {
-          title: 'Be welcoming',
-          description: 'Keep discussions thoughtful, respectful, and helpful.',
-        },
-      ],
+      rules: Array.isArray(body?.rules)
+        ? body.rules
+        : [
+            {
+              title: 'Be welcoming',
+              description: 'Keep discussions thoughtful, respectful, and helpful.',
+            },
+          ],
       creator: {
         _id: currentUser._id,
         username: currentUser.username,
@@ -305,15 +356,31 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
       found.isMember = true;
       found.memberCount += 1;
     } else if (action === 'leave' && found.isMember) {
+      if (isCurrentUserModerator(found) && (found.moderators?.length || 1) <= 1) {
+        mockError(
+          'Community creator cannot leave while they are the sole moderator.',
+          400,
+          'VALIDATION_ERROR'
+        );
+      }
       found.isMember = false;
       found.memberCount = Math.max(0, found.memberCount - 1);
     }
-    return { success: true, data: found };
+    return {
+      success: true,
+      data: {
+        communityName: found.name,
+        isMember: found.isMember,
+        memberCount: found.memberCount,
+      },
+    };
   }
 
   const communityPostsMatch = pathname.match(/^\/communities\/([^/]+)\/posts$/);
   if (communityPostsMatch && normalizedMethod === 'GET') {
     const name = decodeURIComponent(communityPostsMatch[1]).toLowerCase();
+    const community = communitiesState.find((c) => c.name.toLowerCase() === name);
+    if (!community) mockNotFound(`Hive h/${communityPostsMatch[1]} not found`);
     const filtered = postsState.filter((p) => p.community.name.toLowerCase() === name);
     const sorted = sortPosts(filtered, urlObj.searchParams.get('sort') || 'new');
     return paginateItems(sorted, urlObj);
@@ -369,7 +436,37 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     const name = decodeURIComponent(communityDetailMatch[1]).toLowerCase();
     const found = communitiesState.find((c) => c.name.toLowerCase() === name);
     if (!found) mockNotFound(`Hive h/${communityDetailMatch[1]} not found`);
-    return { success: true, data: found };
+    return { success: true, data: withDynamicModFlag(found) };
+  }
+
+  if (communityDetailMatch && normalizedMethod === 'PATCH') {
+    const name = decodeURIComponent(communityDetailMatch[1]).toLowerCase();
+    const found = communitiesState.find((c) => c.name.toLowerCase() === name);
+    if (!found) mockNotFound(`Hive h/${communityDetailMatch[1]} not found`);
+    if (!isCurrentUserModerator(found)) {
+      mockError('Only community moderators can update community settings.', 403, 'FORBIDDEN');
+    }
+
+    if (body?.title !== undefined) found.title = String(body.title).trim();
+    if (body?.description !== undefined) found.description = String(body.description).trim();
+    if (body?.iconUrl !== undefined) found.iconUrl = String(body.iconUrl).trim();
+    if (body?.bannerUrl !== undefined) found.bannerUrl = String(body.bannerUrl).trim();
+    if (Array.isArray(body?.rules)) {
+      found.rules = body.rules.map((r) => ({
+        title: String(r.title || '').trim(),
+        description: String(r.description || '').trim(),
+      }));
+    }
+    found.updatedAt = new Date().toISOString();
+
+    postsState.forEach((post) => {
+      if (post.community._id === found._id) {
+        post.community.title = found.title;
+        post.community.iconUrl = found.iconUrl;
+      }
+    });
+
+    return { success: true, data: withDynamicModFlag(found) };
   }
 
   const postDetailMatch = pathname.match(/^\/posts\/([^/]+)$/);
@@ -379,11 +476,91 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     return { success: true, data: post };
   }
 
+  if (postDetailMatch && normalizedMethod === 'PATCH') {
+    const post = postsState.find((p) => p._id === postDetailMatch[1]);
+    if (!post) mockNotFound('Post not found');
+    if (post.author._id !== currentUser._id) {
+      mockError('Only the post author can edit this post', 403, 'FORBIDDEN');
+    }
+    if (post.isDeleted || post.isRemoved) {
+      mockError('Cannot edit a deleted or removed post', 400, 'VALIDATION_ERROR');
+    }
+
+    let bodyChanged = false;
+    if (body?.content !== undefined && body.content !== post.content) {
+      post.content = String(body.content);
+      bodyChanged = true;
+    }
+    if (body?.linkUrl !== undefined) {
+      if (post.type !== 'link') {
+        mockError('linkUrl can only be updated on link posts', 400, 'VALIDATION_ERROR');
+      }
+      if (!isValidHttpUrl(body.linkUrl)) {
+        mockError('linkUrl must be a valid http(s) URL', 400, 'VALIDATION_ERROR');
+      }
+      if (body.linkUrl !== post.linkUrl) {
+        post.linkUrl = body.linkUrl;
+        bodyChanged = true;
+      }
+    }
+    if (body?.imageUrl !== undefined) {
+      if (post.type !== 'image') {
+        mockError('imageUrl can only be updated on image posts', 400, 'VALIDATION_ERROR');
+      }
+      if (!isValidHttpUrl(body.imageUrl)) {
+        mockError('imageUrl must be a valid http(s) URL', 400, 'VALIDATION_ERROR');
+      }
+      if (body.imageUrl !== post.imageUrl) {
+        post.imageUrl = body.imageUrl;
+        bodyChanged = true;
+      }
+    }
+
+    const now = new Date().toISOString();
+    post.editedAt = now;
+    post.updatedAt = now;
+    if (bodyChanged) {
+      post.aiSummary = null;
+    }
+
+    return { success: true, data: post };
+  }
+
   if (postDetailMatch && normalizedMethod === 'DELETE') {
     const post = postsState.find((p) => p._id === postDetailMatch[1]);
     if (!post) mockNotFound('Post not found');
+    const wasActive = !post.isDeleted && !post.isRemoved;
     post.isDeleted = true;
-    return { success: true, data: { deleted: true, _id: post._id } };
+    post.content = '[deleted]';
+    post.linkUrl = '';
+    post.imageUrl = '';
+    if (wasActive) {
+      const community = communitiesState.find((c) => c._id === post.community._id);
+      if (community) community.postCount = Math.max(0, community.postCount - 1);
+    }
+    return { success: true, data: { _id: post._id, isDeleted: true } };
+  }
+
+  const postRemoveMatch = pathname.match(/^\/posts\/([^/]+)\/remove$/);
+  if (postRemoveMatch && normalizedMethod === 'POST') {
+    const post = postsState.find((p) => p._id === postRemoveMatch[1]);
+    if (!post) mockNotFound('Post not found');
+    const community = communitiesState.find((c) => c._id === post.community._id);
+    if (!isCurrentUserModerator(community)) {
+      mockError('Only community moderators can remove posts.', 403, 'FORBIDDEN');
+    }
+    const wasActive = !post.isDeleted && !post.isRemoved;
+    post.isRemoved = true;
+    post.removedReason =
+      body?.reason && String(body.reason).trim() ? String(body.reason).trim() : null;
+    post.content = '[removed by moderator]';
+    post.linkUrl = '';
+    post.imageUrl = '';
+    post.updatedAt = new Date().toISOString();
+    if (wasActive && community) {
+      community.postCount = Math.max(0, community.postCount - 1);
+    }
+    return { success: true, data: post };
   }
 
   const postVoteMatch = pathname.match(/^\/posts\/([^/]+)\/vote$/);
@@ -468,40 +645,31 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     return { success: true, data: created };
   }
 
-  const commentVoteMatch = pathname.match(/^\/comments\/([^/]+)\/vote$/);
-  if (commentVoteMatch && normalizedMethod === 'PUT') {
-    const comment = commentsState.find((c) => c._id === commentVoteMatch[1]);
+  const commentDetailMatch = pathname.match(/^\/comments\/([^/]+)$/);
+  if (commentDetailMatch && normalizedMethod === 'PATCH') {
+    const comment = commentsState.find((c) => c._id === commentDetailMatch[1]);
     if (!comment) mockNotFound('Comment not found');
-    return applyVoteMutation(comment, 'Comment', Number(body?.value ?? 0));
-  }
-
-  const commentRemoveMatch = pathname.match(/^\/comments\/([^/]+)\/remove$/);
-  if (commentRemoveMatch && normalizedMethod === 'POST') {
-    const comment = commentsState.find((c) => c._id === commentRemoveMatch[1]);
-    if (!comment) mockNotFound('Comment not found');
-    const wasActive = !comment.isDeleted && !comment.isRemoved;
-    comment.isRemoved = true;
-    comment.content = '[removed by moderator]';
-    comment.removedReason = body?.reason || null;
-    if (wasActive) {
-      const post = postsState.find((p) => p._id === comment.post);
-      if (post) post.commentCount = Math.max(0, post.commentCount - 1);
+    if (comment.author._id !== currentUser._id) {
+      mockError('Only the comment author can edit this comment.', 403, 'FORBIDDEN');
     }
+    if (comment.isDeleted || comment.isRemoved) {
+      mockError('Cannot edit a deleted or removed comment.', 400, 'VALIDATION_ERROR');
+    }
+    const content = String(body?.content || '').trim();
+    if (!content) mockError('Comment cannot be empty.', 400, 'VALIDATION_ERROR');
+    const now = new Date().toISOString();
+    comment.content = content;
+    comment.editedAt = now;
+    comment.updatedAt = now;
     return { success: true, data: comment };
   }
 
-  const commentItemMatch = pathname.match(/^\/comments\/([^/]+)$/);
-  if (commentItemMatch && normalizedMethod === 'PATCH') {
-    const comment = commentsState.find((c) => c._id === commentItemMatch[1]);
+  if (commentDetailMatch && normalizedMethod === 'DELETE') {
+    const comment = commentsState.find((c) => c._id === commentDetailMatch[1]);
     if (!comment) mockNotFound('Comment not found');
-    comment.content = String(body?.content || '').trim();
-    comment.editedAt = new Date().toISOString();
-    return { success: true, data: comment };
-  }
-
-  if (commentItemMatch && normalizedMethod === 'DELETE') {
-    const comment = commentsState.find((c) => c._id === commentItemMatch[1]);
-    if (!comment) mockNotFound('Comment not found');
+    if (comment.author._id !== currentUser._id) {
+      mockError('Only the comment author can delete this comment.', 403, 'FORBIDDEN');
+    }
     const wasActive = !comment.isDeleted && !comment.isRemoved;
     comment.isDeleted = true;
     comment.content = '[deleted]';
@@ -511,6 +679,7 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
       displayName: '[deleted]',
       avatarUrl: '',
     };
+    comment.updatedAt = new Date().toISOString();
     if (wasActive) {
       const post = postsState.find((p) => p._id === comment.post);
       if (post) post.commentCount = Math.max(0, post.commentCount - 1);
@@ -518,17 +687,47 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     return { success: true, data: comment };
   }
 
+  const commentRemoveMatch = pathname.match(/^\/comments\/([^/]+)\/remove$/);
+  if (commentRemoveMatch && normalizedMethod === 'POST') {
+    const comment = commentsState.find((c) => c._id === commentRemoveMatch[1]);
+    if (!comment) mockNotFound('Comment not found');
+    const community = communitiesState.find((c) => c._id === comment.community);
+    if (!isCurrentUserModerator(community)) {
+      mockError('Only community moderators can remove comments.', 403, 'FORBIDDEN');
+    }
+    const wasActive = !comment.isDeleted && !comment.isRemoved;
+    comment.isRemoved = true;
+    comment.removedReason =
+      body?.reason && String(body.reason).trim() ? String(body.reason).trim() : null;
+    comment.content = '[removed by moderator]';
+    comment.updatedAt = new Date().toISOString();
+    if (wasActive) {
+      const post = postsState.find((p) => p._id === comment.post);
+      if (post) post.commentCount = Math.max(0, post.commentCount - 1);
+    }
+    return { success: true, data: comment };
+  }
+
+  const commentVoteMatch = pathname.match(/^\/comments\/([^/]+)\/vote$/);
+  if (commentVoteMatch && normalizedMethod === 'PUT') {
+    const comment = commentsState.find((c) => c._id === commentVoteMatch[1]);
+    if (!comment) mockNotFound('Comment not found');
+    return applyVoteMutation(comment, 'Comment', Number(body?.value ?? 0));
+  }
+
   if (normalizedMethod === 'GET' && pathname === '/search') {
     const q = (urlObj.searchParams.get('q') || '').trim().toLowerCase();
     const type = urlObj.searchParams.get('type') || 'all';
     const limit = Math.min(50, Math.max(1, Number(urlObj.searchParams.get('limit')) || 20));
-    const matchedCommunities = communitiesState.filter(
-      (c) =>
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.title.toLowerCase().includes(q) ||
-        (c.description || '').toLowerCase().includes(q)
-    );
+    const matchedCommunities = communitiesState
+      .filter(
+        (c) =>
+          !q ||
+          c.name.toLowerCase().includes(q) ||
+          c.title.toLowerCase().includes(q) ||
+          (c.description || '').toLowerCase().includes(q)
+      )
+      .map(withDynamicModFlag);
     const matchedUsers = usersState.filter(
       (u) =>
         !q ||
@@ -539,6 +738,7 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     const matchedPosts = postsState.filter(
       (p) =>
         !p.isDeleted &&
+        !p.isRemoved &&
         (!q ||
           p.title.toLowerCase().includes(q) ||
           p.content.toLowerCase().includes(q) ||
