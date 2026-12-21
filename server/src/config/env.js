@@ -37,4 +37,7 @@ export const env = {
   aiModel: process.env.AI_MODEL || 'gemini-2.5-flash',
   clientUrl: clientOrigins[0],
   clientOrigins,
+  // Optional. Set when more than one backend runs (Docker server-1/server-2) so chat
+  // events reach users connected to the other server. Empty = single server, in memory.
+  redisUrl: process.env.REDIS_URL || '',
 };

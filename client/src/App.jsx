@@ -1,9 +1,11 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import AppLayout from './components/AppLayout.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
+import { ChatProvider } from './context/ChatContext.jsx';
 import { HiveProvider } from './context/HiveContext.jsx';
 import { PreferencesProvider } from './context/PreferencesContext.jsx';
 import AuthPage from './pages/AuthPage.jsx';
+import ChatPage from './pages/ChatPage.jsx';
 import CommunityPage from './pages/CommunityPage.jsx';
 import ExplorePage from './pages/ExplorePage.jsx';
 import HomePage from './pages/HomePage.jsx';
@@ -42,6 +44,9 @@ function AppRoutes() {
         <Route path="/u/:username" element={<ProfilePage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/chat" element={<ChatPage />} />
+        <Route path="/chat/new/:username" element={<ChatPage />} />
+        <Route path="/chat/:conversationId" element={<ChatPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppLayout>
@@ -52,11 +57,13 @@ export default function App() {
   return (
     <PreferencesProvider>
       <AuthProvider>
-        <HiveProvider>
-          <BrowserRouter>
-            <AppRoutes />
-          </BrowserRouter>
-        </HiveProvider>
+        <ChatProvider>
+          <HiveProvider>
+            <BrowserRouter>
+              <AppRoutes />
+            </BrowserRouter>
+          </HiveProvider>
+        </ChatProvider>
       </AuthProvider>
     </PreferencesProvider>
   );
