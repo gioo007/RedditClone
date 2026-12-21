@@ -4,18 +4,21 @@ x-server-common: &server-common # Shared settings reused by both server containe
     context: .
     dockerfile: server/Dockerfile
   restart: unless-stopped # Restart servers automatically unless they are explicitly stopped.
-  depends_on: # Do not start servers until MongoDB passes health checks.
+  depends_on: # Do not start servers until MongoDB and Redis pass health checks.
     mongo:
+      condition: service_healthy
+    redis:
       condition: service_healthy
   environment: # Configure the server process and external defaults.
     NODE_ENV: ${NODE_ENV:-development} # Use development mode unless overridden by an environment variable.
     PORT: 5000 # Listen for application traffic on port 5000.
     MONGODB_URI: mongodb://mongo:27017/reddit_clone?replicaSet=rs0 # Connect to MongoDB using the Docker replica set.
+    REDIS_URL: redis://redis:6379 # Share Socket.IO chat events across server-1 and server-2.
     JWT_SECRET: ${JWT_SECRET:-dev-local-docker-jwt-secret-change-in-production-32b} # Override this secret outside local development.
     JWT_ISSUER: ${JWT_ISSUER:-reddit-clone-api}
     JWT_AUDIENCE: ${JWT_AUDIENCE:-reddit-clone-client}
     AI_API_KEY: ${AI_API_KEY:-}
-    AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}
+    AI_MODEL: ${AI_MODEL:-gemini-3.5-flash-lite}
     CLIENT_URL: ${CLIENT_URL:-http://localhost:5173}
 
 services:
@@ -40,6 +43,16 @@ services:
       timeout: 5s # Allow each health check 5 seconds to complete.
       retries: 15 # Require 15 consecutive failures before marking it unhealthy.
       start_period: 5s # Give MongoDB 5 seconds to start before retry failures count.
+
+  redis:
+    image: redis:7-alpine # Redis pub/sub for Socket.IO multi-server chat events.
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
 
   server-1:
     <<: *server-common # Create the first server instance from shared settings.

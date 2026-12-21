@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import argon2 from 'argon2';
 
+import { parseClientOrigins } from '../src/config/env.js';
 import { RefreshToken } from '../src/models/RefreshToken.js';
 import { User } from '../src/models/User.js';
 import { getRefreshCookieOptions, verifyAccessToken } from '../src/services/auth.service.js';
@@ -88,5 +89,13 @@ describe('Authentication primitives', () => {
     assert.equal(User.schema.path('email').options.lowercase, true);
     assert.equal(RefreshToken.schema.path('tokenHash').options.unique, true);
     assert.equal(RefreshToken.schema.path('expiresAt').options.index.expires, 0);
+  });
+
+  it('parses comma-separated CLIENT_URL values into normalized origins', () => {
+    assert.deepEqual(
+      parseClientOrigins('https://hivepost.giovanni-ayman.me/, https://hivepost.mohabmohamed.me'),
+      ['https://hivepost.giovanni-ayman.me', 'https://hivepost.mohabmohamed.me']
+    );
+    assert.deepEqual(parseClientOrigins(''), ['http://localhost:5173']);
   });
 });

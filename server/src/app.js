@@ -27,7 +27,7 @@ export function createApp({ registerExtraRoutes } = {}) {
   );
   app.use(
     cors({
-      origin: env.clientUrl,
+      origin: env.clientOrigins,
       credentials: true,
     })
   );

@@ -107,7 +107,7 @@ async function useRedisAdapter(server, redisUrl) {
 
 export async function initSocket(httpServer, { redisUrl = env.redisUrl } = {}) {
   io = new Server(httpServer, {
-    cors: { origin: env.clientUrl, credentials: true },
+    cors: { origin: env.clientOrigins, credentials: true },
   });
   io.use(authenticate);
   io.on('connection', (socket) => {
