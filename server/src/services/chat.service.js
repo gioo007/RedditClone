@@ -137,7 +137,7 @@ export async function loadConversationFor(userId, conversationId) {
  * The recipient's app is connected, so the push reaches it now: count it as delivered.
  */
 async function markDeliveredIfOnline(message, recipientId) {
-  if (!isUserOnline(recipientId)) return;
+  if (!(await isUserOnline(recipientId))) return;
   const at = new Date();
   await Message.updateOne({ _id: message._id, deliveredAt: null }, { $set: { deliveredAt: at } });
   message.deliveredAt = at;

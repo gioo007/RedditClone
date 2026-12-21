@@ -1,3 +1,5 @@
+import { createAdapter } from '@socket.io/redis-adapter';
+import { Redis } from 'ioredis';
 import mongoose from 'mongoose';
 import { Server } from 'socket.io';
 import { env } from '../config/env.js';
@@ -6,6 +8,11 @@ import { User } from '../models/User.js';
 import { verifyAccessToken } from '../services/auth.service.js';
 
 let io = null;
+let redisClients = [];
+
+const REDIS_READY_TIMEOUT_MS = 15000;
+// fetchSockets() asks every server; don't hold a message up long if one is slow.
+const ADAPTER_REQUESTS_TIMEOUT_MS = 2000;
 
 function userRoom(userId) {
   return `user:${userId}`;
@@ -85,10 +92,44 @@ function handleTyping(socket) {
 }
 
 /**
+ * Several backends (Docker server-1/server-2) share chat events through Redis
+ * pub/sub: an emit on one server reaches sockets connected to any server. Startup
+ * fails if Redis isn't reachable, rather than running with chat half broken.
+ */
+async function useRedisAdapter(server, redisUrl) {
+  const pubClient = new Redis(redisUrl);
+  const subClient = pubClient.duplicate();
+  redisClients = [pubClient, subClient];
+  for (const client of redisClients) {
+    // ioredis reconnects by itself; log instead of crashing on a dropped connection.
+    client.on('error', (err) => console.error('[socket] Redis error:', err?.message || err));
+  }
+  // Wait for 'ready' only: ioredis retries failed connections itself (e.g. Redis still
+  // starting), so an early 'error' is not a reason to give up before the timeout.
+  const ready = Promise.all(
+    redisClients.map((c) =>
+      c.status === 'ready' ? null : new Promise((resolve) => c.once('ready', resolve))
+    )
+  );
+  const timeout = new Promise((_, reject) => {
+    setTimeout(
+      () => reject(new Error('Redis not reachable for the Socket.IO adapter')),
+      REDIS_READY_TIMEOUT_MS
+    ).unref();
+  });
+  await Promise.race([ready, timeout]);
+  server.adapter(
+    createAdapter(pubClient, subClient, { requestsTimeout: ADAPTER_REQUESTS_TIMEOUT_MS })
+  );
+  console.log('[socket] Using the Redis adapter (multi-server chat)');
+}
+
+/**
  * Attach Socket.IO to the HTTP server. Chat data only flows server → client; the one
  * client → server event is the short-lived "is typing" signal (see handleTyping).
+ * With `redisUrl` (REDIS_URL) events are shared with the other backend servers.
  */
-export function initSocket(httpServer) {
+export async function initSocket(httpServer, { redisUrl = env.redisUrl } = {}) {
   io = new Server(httpServer, {
     cors: { origin: env.clientUrl, credentials: true },
   });
@@ -97,6 +138,7 @@ export function initSocket(httpServer) {
     socket.join(userRoom(socket.data.userId));
     handleTyping(socket);
   });
+  if (redisUrl) await useRedisAdapter(io, redisUrl);
   return io;
 }
 
@@ -108,14 +150,23 @@ export async function closeSocket() {
   await new Promise((resolve) => {
     server.close(() => resolve());
   });
+  const clients = redisClients;
+  redisClients = [];
+  await Promise.all(clients.map((c) => c.quit().catch(() => c.disconnect())));
 }
 
 /**
- * True when the user has at least one open socket (one tab is enough).
+ * True when the user has at least one open socket (one tab is enough) on any server.
+ * With the Redis adapter this asks the other servers too.
  */
-export function isUserOnline(userId) {
+export async function isUserOnline(userId) {
   if (!io || !userId) return false;
-  return Boolean(io.sockets.adapter.rooms.get(userRoom(userId))?.size);
+  try {
+    const sockets = await io.in(userRoom(userId)).fetchSockets();
+    return sockets.length > 0;
+  } catch {
+    return false; // another server didn't answer in time: treat as not delivered yet
+  }
 }
 
 /**

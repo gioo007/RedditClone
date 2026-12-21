@@ -16,7 +16,8 @@ async function startServer() {
   });
 
   // Socket.IO shares the HTTP server and port with Express (path /socket.io).
-  initSocket(server);
+  // With REDIS_URL set it also joins the other backend servers through Redis.
+  await initSocket(server);
 
   const shutdown = async (signal) => {
     console.log(`\n[server] Received ${signal}. Shutting down gracefully...`);
