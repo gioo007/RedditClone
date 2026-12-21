@@ -1,3 +1,5 @@
+export const CHAT_REACTIONS = ['❤️', '😂', '😮', '😢', '🙏', '👍', '🔥'];
+
 function timeOf(message) {
   const t = new Date(message.createdAt).getTime();
   return Number.isNaN(t) ? 0 : t;
@@ -64,8 +66,61 @@ export function applyReceipts(messages, receipts = []) {
 }
 
 export function markDeleted(messages, messageId) {
-  if (!messages.some((m) => m._id === messageId)) return messages;
-  return messages.map((m) => (m._id === messageId ? { ...m, body: '', deleted: true } : m));
+  const targetId = String(messageId);
+  const affectsAny = messages.some(
+    (m) => String(m._id) === targetId || String(m.replyTo?._id || '') === targetId
+  );
+  if (!affectsAny) return messages;
+  return messages.map((m) => {
+    if (String(m._id) === targetId) {
+      return { ...m, body: '', image: null, deleted: true, reactions: [] };
+    }
+    if (m.replyTo && String(m.replyTo._id) === targetId) {
+      return {
+        ...m,
+        replyTo: { ...m.replyTo, body: '', image: false, deleted: true },
+      };
+    }
+    return m;
+  });
+}
+
+export function groupReactions(reactions = [], meId = '') {
+  if (!Array.isArray(reactions) || reactions.length === 0) return [];
+  const viewer = String(meId || '');
+  const grouped = new Map();
+  for (const item of reactions) {
+    if (!item?.emoji) continue;
+    const entry = grouped.get(item.emoji) || {
+      emoji: item.emoji,
+      count: 0,
+      reactedByMe: false,
+    };
+    entry.count += 1;
+    if (viewer && String(item.user) === viewer) {
+      entry.reactedByMe = true;
+    }
+    grouped.set(item.emoji, entry);
+  }
+  return Array.from(grouped.values());
+}
+
+export function applyOptimisticReaction(messages, messageId, userId, emoji) {
+  const targetId = String(messageId);
+  const actorId = String(userId || '');
+  if (!actorId) return messages;
+  let changed = false;
+  const next = messages.map((m) => {
+    if (String(m._id) !== targetId) return m;
+    changed = true;
+    const current = Array.isArray(m.reactions) ? m.reactions : [];
+    const existing = current.find((r) => String(r.user) === actorId);
+    const shouldRemove = emoji === null || (existing && existing.emoji === emoji);
+    const filtered = current.filter((r) => String(r.user) !== actorId);
+    const reactions = shouldRemove ? filtered : [...filtered, { user: actorId, emoji }];
+    return { ...m, reactions };
+  });
+  return changed ? next : messages;
 }
 
 export function newClientId() {

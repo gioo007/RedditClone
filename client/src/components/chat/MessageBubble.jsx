@@ -1,14 +1,65 @@
 import { useEffect, useRef, useState } from 'react';
+import { CHAT_REACTIONS, groupReactions } from '../../utils/chatMessages.js';
 import { formatTimeAgo } from '../../utils/formatters.js';
 import ChatImage from './ChatImage.jsx';
 
 const MAX_MESSAGE_LENGTH = 2000;
+const LONG_PRESS_MS = 420;
+const LONG_PRESS_MOVE_PX = 8;
 
 const TICKS = {
   sent: { marks: '✓', label: 'Sent', className: 'text-hive-muted' },
   delivered: { marks: '✓✓', label: 'Delivered', className: 'text-hive-muted' },
   seen: { marks: '✓✓', label: 'Seen', className: 'font-bold text-hive-honey' },
 };
+
+function ReplyArrowIcon({ className = 'h-3.5 w-3.5' }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 14 4 9l5-5" />
+      <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+    </svg>
+  );
+}
+
+function SmilePlusIcon({ className = 'h-3.5 w-3.5' }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 14.5s1.4 2 3.5 2 3.5-2 3.5-2" />
+      <circle cx="9" cy="10" r="0.8" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="10" r="0.8" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function MoreDotsIcon({ className = 'h-3.5 w-3.5' }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="19" cy="12" r="1.75" />
+    </svg>
+  );
+}
 
 function Ticks({ receipt }) {
   const tick = TICKS[receipt];
@@ -21,74 +72,201 @@ function Ticks({ receipt }) {
   );
 }
 
-function BubbleMenu({ x, y, onInfo, onEdit, onDelete, onClose }) {
-  const buttonRef = useRef(null);
+function replyPreviewText(reply) {
+  if (!reply) return '';
+  if (reply.deleted) return 'Deleted message';
+  if (reply.body) return reply.body;
+  if (reply.image) return 'Photo';
+  return 'Message';
+}
+
+function BubbleMenu({
+  x,
+  y,
+  own,
+  myEmoji,
+  canReact,
+  canReply,
+  onReact,
+  onReply,
+  onInfo,
+  onEdit,
+  onDelete,
+  onClose,
+}) {
+  const menuRef = useRef(null);
 
   useEffect(() => {
-    buttonRef.current?.focus();
+    const firstFocusable = menuRef.current?.querySelector('button');
+    firstFocusable?.focus();
+
     function handleKey(event) {
       if (event.key === 'Escape') onClose();
     }
     function handlePointer(event) {
-      if (!buttonRef.current?.parentElement?.contains(event.target)) onClose();
+      if (!menuRef.current?.contains(event.target)) onClose();
     }
     window.addEventListener('keydown', handleKey);
     window.addEventListener('mousedown', handlePointer);
+    window.addEventListener('touchstart', handlePointer, { passive: true });
     window.addEventListener('resize', onClose);
     window.addEventListener('scroll', onClose, true);
     return () => {
       window.removeEventListener('keydown', handleKey);
       window.removeEventListener('mousedown', handlePointer);
+      window.removeEventListener('touchstart', handlePointer);
       window.removeEventListener('resize', onClose);
       window.removeEventListener('scroll', onClose, true);
     };
   }, [onClose]);
 
-  const left = Math.min(x, window.innerWidth - 170);
-  const top = Math.min(y, window.innerHeight - 136);
+  const menuWidth = canReact ? 268 : 170;
+  const menuHeight = own ? 200 : 112;
+  const left = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - menuHeight - 8));
   const itemClass =
-    'w-full rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-hive-recessed focus:bg-hive-recessed focus:outline-none';
+    'w-full rounded-lg px-3 py-2 text-left text-sm font-semibold transition hover:bg-hive-recessed focus:bg-hive-recessed focus:outline-none';
 
   return (
     <div
+      ref={menuRef}
       role="menu"
       style={{ left, top }}
-      className="fixed z-50 min-w-[150px] rounded-xl border border-hive-border bg-hive-elevated p-1 shadow-hive"
+      className="fixed z-50 min-w-[168px] rounded-2xl border border-hive-border bg-hive-elevated p-1.5 shadow-hivePop"
     >
-      <button
-        ref={buttonRef}
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          onClose();
-          onInfo();
-        }}
-        className={`${itemClass} text-hive-ink`}
-      >
-        Message info
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          onClose();
-          onEdit();
-        }}
-        className={`${itemClass} text-hive-ink`}
-      >
-        Edit message
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          onClose();
-          onDelete();
-        }}
-        className={`${itemClass} text-red-600`}
-      >
-        Delete message
-      </button>
+      {canReact && (
+        <div
+          className="mb-1 flex items-center justify-between gap-0.5 border-b border-hive-border pb-1.5"
+          role="group"
+          aria-label="Quick reactions"
+        >
+          {CHAT_REACTIONS.map((emoji) => {
+            const active = myEmoji === emoji;
+            return (
+              <button
+                key={emoji}
+                type="button"
+                aria-label={active ? `Remove ${emoji} reaction` : `React with ${emoji}`}
+                aria-pressed={active}
+                onClick={() => {
+                  onClose();
+                  onReact(emoji);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-full text-base transition active:scale-90 ${
+                  active ? 'bg-hive-nectar ring-1 ring-hive-honey/60' : 'hover:bg-hive-recessed'
+                }`}
+              >
+                {emoji}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {canReply && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onReply();
+          }}
+          className={`${itemClass} text-hive-ink`}
+        >
+          Reply
+        </button>
+      )}
+
+      {own && onInfo && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onInfo();
+          }}
+          className={`${itemClass} text-hive-ink`}
+        >
+          Message info
+        </button>
+      )}
+      {own && onEdit && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onEdit();
+          }}
+          className={`${itemClass} text-hive-ink`}
+        >
+          Edit message
+        </button>
+      )}
+      {own && onDelete && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onDelete();
+          }}
+          className={`${itemClass} text-red-600`}
+        >
+          Delete message
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ReactionPickerPopover({ own, myEmoji, onSelect, onClose }) {
+  const pickerRef = useRef(null);
+
+  useEffect(() => {
+    function handleKey(event) {
+      if (event.key === 'Escape') onClose();
+    }
+    function handlePointer(event) {
+      if (!pickerRef.current?.contains(event.target)) onClose();
+    }
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('mousedown', handlePointer);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('mousedown', handlePointer);
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      ref={pickerRef}
+      role="group"
+      aria-label="Choose a reaction"
+      className={`absolute bottom-full z-40 mb-1.5 flex items-center gap-0.5 rounded-full border border-hive-border bg-hive-elevated px-1.5 py-1 shadow-hivePop ${
+        own ? 'right-0' : 'left-0'
+      }`}
+    >
+      {CHAT_REACTIONS.map((emoji) => {
+        const active = myEmoji === emoji;
+        return (
+          <button
+            key={emoji}
+            type="button"
+            aria-label={active ? `Remove ${emoji} reaction` : `React with ${emoji}`}
+            aria-pressed={active}
+            onClick={() => {
+              onClose();
+              onSelect(emoji);
+            }}
+            className={`flex h-7 w-7 items-center justify-center rounded-full text-base transition active:scale-90 ${
+              active ? 'bg-hive-nectar ring-1 ring-hive-honey/60' : 'hover:bg-hive-recessed'
+            }`}
+          >
+            {emoji}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -152,22 +330,91 @@ function BubbleEditor({ initial, onSave, onCancel }) {
   );
 }
 
-export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, onDelete }) {
+export default function MessageBubble({
+  message,
+  own,
+  meId,
+  otherUsername,
+  canInteract = true,
+  highlighted = false,
+  onRetry,
+  onInfo,
+  onEdit,
+  onDelete,
+  onReply,
+  onReact,
+  onJumpToMessage,
+}) {
   const [menu, setMenu] = useState(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const status = message.failed ? 'failed' : message.pending ? 'pending' : 'sent';
-  const hasMenu =
-    own && status === 'sent' && !message.deleted && Boolean(onInfo && onEdit && onDelete);
+  const longPressTimerRef = useRef(null);
+  const longPressOriginRef = useRef(null);
 
-  function handleContextMenu(event) {
-    if (!hasMenu) return;
-    event.preventDefault();
-    setMenu({ x: event.clientX, y: event.clientY });
+  useEffect(() => () => clearTimeout(longPressTimerRef.current), []);
+
+  const status = message.failed ? 'failed' : message.pending ? 'pending' : 'sent';
+  const isActionable = status === 'sent' && !message.deleted;
+  const canReply = isActionable && canInteract && Boolean(onReply);
+  const canReact = isActionable && canInteract && Boolean(onReact);
+  const hasOwnMenu = own && isActionable && Boolean(onInfo && onEdit && onDelete);
+  const hasAnyMenu = canReply || canReact || hasOwnMenu;
+
+  const groupedReactions = groupReactions(message.reactions, meId);
+  const myReaction = (message.reactions || []).find((r) => String(r.user) === String(meId));
+  const myEmoji = myReaction?.emoji || null;
+
+  function openMenuAt(x, y) {
+    setPickerOpen(false);
+    setMenu({ x, y });
   }
 
+  function handleContextMenu(event) {
+    if (!hasAnyMenu) return;
+    event.preventDefault();
+    openMenuAt(event.clientX, event.clientY);
+  }
+
+  function handlePointerDown(event) {
+    if (!hasAnyMenu || event.pointerType !== 'touch') return;
+    longPressOriginRef.current = { x: event.clientX, y: event.clientY };
+    clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = window.setTimeout(() => {
+      openMenuAt(event.clientX, event.clientY);
+    }, LONG_PRESS_MS);
+  }
+
+  function handlePointerMove(event) {
+    if (!longPressOriginRef.current) return;
+    const dx = Math.abs(event.clientX - longPressOriginRef.current.x);
+    const dy = Math.abs(event.clientY - longPressOriginRef.current.y);
+    if (dx > LONG_PRESS_MOVE_PX || dy > LONG_PRESS_MOVE_PX) {
+      clearTimeout(longPressTimerRef.current);
+      longPressOriginRef.current = null;
+    }
+  }
+
+  function cancelLongPress() {
+    clearTimeout(longPressTimerRef.current);
+    longPressOriginRef.current = null;
+  }
+
+  const replyAuthorLabel = message.replyTo
+    ? String(message.replyTo.sender) === String(meId)
+      ? 'You'
+      : otherUsername
+        ? `u/${otherUsername}`
+        : 'Message'
+    : '';
+
   return (
-    <div className={`flex ${own ? 'justify-end' : 'justify-start'}`}>
-      <div className={`flex max-w-[78%] flex-col ${own ? 'items-end' : 'items-start'}`}>
+    <div
+      id={`msg-${message._id}`}
+      className={`group/msg flex scroll-mt-16 rounded-2xl transition duration-300 ${
+        own ? 'justify-end' : 'justify-start'
+      } ${highlighted ? 'bg-hive-nectar/65 px-1.5 py-1 -mx-1.5' : ''}`}
+    >
+      <div className={`flex max-w-[82%] flex-col sm:max-w-[76%] ${own ? 'items-end' : 'items-start'}`}>
         {editing ? (
           <BubbleEditor
             initial={message.body}
@@ -184,26 +431,147 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
           </div>
         ) : (
           <div
-            onContextMenu={handleContextMenu}
-            title={hasMenu ? 'Right-click for options' : undefined}
-            className={`whitespace-pre-wrap break-words rounded-2xl text-sm leading-relaxed [overflow-wrap:anywhere] ${
-              message.image ? 'p-1.5' : 'px-3.5 py-2'
-            } ${
-              own
-                ? 'rounded-br-md bg-hive-honey text-[#FFFDF8] dark:text-[#1F170E]'
-                : 'rounded-bl-md bg-hive-recessed text-hive-ink'
-            } ${status === 'pending' ? 'opacity-70' : ''} ${
-              status === 'failed' ? 'ring-2 ring-red-500/70' : ''
+            className={`relative flex items-center gap-1.5 ${
+              own ? 'flex-row-reverse' : 'flex-row'
             }`}
           >
-            {message.image && <ChatImage message={message} />}
-            {message.image && message.body ? (
-              <p className="max-w-[260px] px-2 pb-0.5 pt-1.5">{message.body}</p>
-            ) : (
-              message.body
+            <div
+              onContextMenu={handleContextMenu}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={cancelLongPress}
+              onPointerCancel={cancelLongPress}
+              className={`min-w-0 whitespace-pre-wrap break-words rounded-2xl text-sm leading-relaxed [overflow-wrap:anywhere] ${
+                message.image ? 'p-1.5' : 'px-3.5 py-2'
+              } ${
+                own
+                  ? 'rounded-br-md bg-hive-honey text-[#FFFDF8] dark:text-[#1F170E]'
+                  : 'rounded-bl-md bg-hive-recessed text-hive-ink'
+              } ${status === 'pending' ? 'opacity-70' : ''} ${
+                status === 'failed' ? 'ring-2 ring-red-500/70' : ''
+              }`}
+            >
+              {message.replyTo && (
+                <button
+                  type="button"
+                  onClick={() => onJumpToMessage?.(message.replyTo._id)}
+                  className={`mb-1.5 flex w-full flex-col rounded-xl border px-2.5 py-1.5 text-left transition ${
+                    own
+                      ? 'border-black/15 bg-black/10 text-[#FFFDF8]/95 hover:bg-black/15 dark:border-black/20 dark:bg-black/15 dark:text-[#1F170E]'
+                      : 'border-hive-border bg-hive-surface/80 text-hive-ink hover:bg-hive-surface'
+                  }`}
+                >
+                  <span
+                    className={`flex items-center gap-1 text-[11px] font-bold ${
+                      own ? 'opacity-90' : 'text-hive-honey'
+                    }`}
+                  >
+                    <ReplyArrowIcon className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{replyAuthorLabel}</span>
+                  </span>
+                  <span
+                    className={`mt-0.5 truncate text-xs ${
+                      message.replyTo.deleted ? 'italic opacity-75' : 'opacity-85'
+                    }`}
+                  >
+                    {replyPreviewText(message.replyTo)}
+                  </span>
+                </button>
+              )}
+
+              {message.image && <ChatImage message={message} />}
+              {message.image && message.body ? (
+                <p className="max-w-[260px] px-2 pb-0.5 pt-1.5">{message.body}</p>
+              ) : (
+                message.body
+              )}
+            </div>
+
+            {hasAnyMenu && (
+              <div
+                className={`relative flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ${
+                  pickerOpen
+                    ? 'opacity-100'
+                    : 'opacity-70 sm:opacity-0 sm:group-hover/msg:opacity-100 sm:group-focus-within/msg:opacity-100'
+                }`}
+              >
+                {pickerOpen && canReact && (
+                  <ReactionPickerPopover
+                    own={own}
+                    myEmoji={myEmoji}
+                    onSelect={(emoji) => onReact(message, emoji)}
+                    onClose={() => setPickerOpen(false)}
+                  />
+                )}
+
+                {canReact && (
+                  <button
+                    type="button"
+                    aria-label="React to message"
+                    aria-expanded={pickerOpen}
+                    onClick={() => setPickerOpen((open) => !open)}
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-hive-muted transition hover:bg-hive-recessed hover:text-hive-ink active:scale-95"
+                  >
+                    <SmilePlusIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
+
+                {canReply && (
+                  <button
+                    type="button"
+                    aria-label="Reply to message"
+                    onClick={() => onReply(message)}
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-hive-muted transition hover:bg-hive-recessed hover:text-hive-ink active:scale-95"
+                  >
+                    <ReplyArrowIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
+
+                {hasOwnMenu && (
+                  <button
+                    type="button"
+                    aria-label="Message options"
+                    onClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      openMenuAt(rect.left, rect.bottom + 4);
+                    }}
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-hive-muted transition hover:bg-hive-recessed hover:text-hive-ink active:scale-95"
+                  >
+                    <MoreDotsIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
+
+        {!editing && !message.deleted && groupedReactions.length > 0 && (
+          <div
+            className={`mt-1 flex flex-wrap gap-1 px-1 ${own ? 'justify-end' : 'justify-start'}`}
+            role="group"
+            aria-label="Message reactions"
+          >
+            {groupedReactions.map(({ emoji, count, reactedByMe }) => (
+              <button
+                key={emoji}
+                type="button"
+                disabled={!canReact}
+                onClick={() => canReact && onReact(message, emoji)}
+                aria-pressed={reactedByMe}
+                aria-label={`${emoji} ${count}${reactedByMe ? ', you reacted' : ''}`}
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition active:scale-95 disabled:cursor-default ${
+                  reactedByMe
+                    ? 'border-hive-honey/70 bg-hive-nectar font-bold text-hive-ink'
+                    : 'border-hive-border bg-hive-elevated text-hive-secondary hover:border-hive-borderStrong'
+                }`}
+              >
+                <span aria-hidden="true">{emoji}</span>
+                {count > 1 && <span className="tabular-nums text-[11px]">{count}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="mt-1 flex items-center gap-2 px-1 text-[11px] text-hive-muted">
           {status === 'pending' && <span>Sending…</span>}
           {status === 'sent' && <span>{formatTimeAgo(message.createdAt)}</span>}
@@ -223,14 +591,21 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
           )}
         </div>
       </div>
+
       {menu && (
         <BubbleMenu
           x={menu.x}
           y={menu.y}
+          own={own}
+          myEmoji={myEmoji}
+          canReact={canReact}
+          canReply={canReply}
           onClose={() => setMenu(null)}
-          onInfo={() => onInfo(message)}
-          onEdit={() => setEditing(true)}
-          onDelete={() => onDelete(message)}
+          onReact={(emoji) => onReact(message, emoji)}
+          onReply={() => onReply(message)}
+          onInfo={hasOwnMenu ? () => onInfo(message) : null}
+          onEdit={hasOwnMenu ? () => setEditing(true) : null}
+          onDelete={hasOwnMenu ? () => onDelete(message) : null}
         />
       )}
     </div>

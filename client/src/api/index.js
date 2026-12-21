@@ -117,6 +117,11 @@ export const api = {
         method: 'PATCH',
         body: { body },
       }),
+    react: (id, messageId, emoji) =>
+      apiRequest(`/chat/conversations/${id}/messages/${messageId}/reaction`, {
+        method: 'PUT',
+        body: { emoji },
+      }),
     deleteMessage: (id, messageId) =>
       apiRequest(`/chat/conversations/${id}/messages/${messageId}`, { method: 'DELETE' }),
     accept: (id) => apiRequest(`/chat/conversations/${id}/accept`, { method: 'POST' }),

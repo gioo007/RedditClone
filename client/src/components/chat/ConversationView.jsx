@@ -15,6 +15,7 @@ import { useHive } from '../../context/HiveContext.jsx';
 import { dayLabel, startsNewDay } from '../../utils/chatDays.js';
 import { chatImageCache, imageKey, imageSrc } from '../../utils/chatImage.js';
 import {
+  applyOptimisticReaction,
   applyReceipts,
   markDeleted,
   mergeLatestPage,
@@ -54,7 +55,16 @@ export default function ConversationView({ conversationId }) {
   const [busy, setBusy] = useState(false);
   const [otherTyping, setOtherTyping] = useState(false);
   const [infoFor, setInfoFor] = useState(null);
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [highlightedId, setHighlightedId] = useState(null);
   const typingTimerRef = useRef(null);
+  const highlightTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(highlightTimerRef.current), []);
+  useEffect(() => {
+    setReplyingTo(null);
+    setHighlightedId(null);
+  }, [conversationId]);
 
   const typingNotifier = useMemo(
     () => createTypingNotifier({ send: (typing) => sendTyping(conversationId, typing) }),
@@ -161,6 +171,7 @@ export default function ConversationView({ conversationId }) {
   useChatEvent('chat:message-deleted', (payload) => {
     if (payload?.conversationId !== conversationId) return;
     setMessages((prev) => markDeleted(prev, payload.messageId));
+    setReplyingTo((current) => (current?._id === payload.messageId ? null : current));
   });
 
   useChatEvent('chat:conversation', (payload) => {
@@ -226,14 +237,58 @@ export default function ConversationView({ conversationId }) {
     try {
       await api.chat.deleteMessage(conversationId, message._id);
       setMessages((prev) => markDeleted(prev, message._id));
+      setReplyingTo((current) => (current?._id === message._id ? null : current));
     } catch {
       pushToast('Couldn’t delete the message. Please try again.', 'danger');
     }
   }
 
-  async function deliver(text, clientId, picture = null) {
+  async function reactToMessage(message, emoji) {
+    const previous = messagesRef.current;
+    setMessages((prev) => applyOptimisticReaction(prev, message._id, meId, emoji));
+    try {
+      const res = await api.chat.react(conversationId, message._id, emoji);
+      if (res?.data?.message) {
+        setMessages((prev) => mergeMessages(prev, [res.data.message]));
+      }
+    } catch (err) {
+      setMessages(previous);
+      pushToast(
+        err?.statusCode === 429
+          ? 'You are reacting too fast. Wait a moment.'
+          : 'Couldn’t update your reaction. Please try again.',
+        'danger'
+      );
+    }
+  }
+
+  function jumpToMessage(targetId) {
+    if (!targetId) return;
+    const node = document.getElementById(`msg-${targetId}`);
+    if (!node) {
+      pushToast('Original message is further up — scroll up to load older messages');
+      return;
+    }
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedId(targetId);
+    clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedId((current) => (current === targetId ? null : current));
+    }, 1800);
+  }
+
+  async function deliver(text, clientId, picture = null, replyTarget = null) {
     typingNotifier.stop();
     const tempId = `tmp-${clientId}`;
+    const replySnapshot = replyTarget
+      ? {
+          _id: replyTarget._id,
+          sender: replyTarget.sender,
+          body: replyTarget.deleted ? '' : replyTarget.body || '',
+          image: Boolean(replyTarget.image) && !replyTarget.deleted,
+          deleted: Boolean(replyTarget.deleted),
+        }
+      : null;
     const optimistic = {
       _id: tempId,
       clientId,
@@ -242,6 +297,8 @@ export default function ConversationView({ conversationId }) {
       body: text,
       image: picture && { width: picture.width, height: picture.height },
       picture,
+      replyTo: replySnapshot,
+      reactions: [],
       createdAt: new Date().toISOString(),
       pending: true,
     };
@@ -257,6 +314,7 @@ export default function ConversationView({ conversationId }) {
       const res = await api.chat.send(conversationId, {
         body: text,
         clientId,
+        ...(replyTarget?._id ? { replyTo: replyTarget._id } : {}),
         ...(picture && {
           image: { data: picture.data, width: picture.width, height: picture.height },
         }),
@@ -370,10 +428,19 @@ export default function ConversationView({ conversationId }) {
             <MessageBubble
               message={message}
               own={message.sender === meId}
-              onRetry={(failed) => deliver(failed.body, failed.clientId, failed.picture)}
+              meId={meId}
+              otherUsername={other.username}
+              canInteract={canSend}
+              highlighted={highlightedId === message._id}
+              onRetry={(failed) =>
+                deliver(failed.body, failed.clientId, failed.picture, failed.replyTo)
+              }
               onInfo={setInfoFor}
               onEdit={editMessage}
               onDelete={deleteMessage}
+              onReply={setReplyingTo}
+              onReact={reactToMessage}
+              onJumpToMessage={jumpToMessage}
             />
           </Fragment>
         ))}
@@ -386,8 +453,21 @@ export default function ConversationView({ conversationId }) {
       <MessageComposer
         disabled={!canSend}
         allowImages
+        replyingTo={replyingTo}
+        replyAuthorLabel={
+          replyingTo
+            ? String(replyingTo.sender) === meId
+              ? 'yourself'
+              : other.username
+                ? `u/${other.username}`
+                : 'message'
+            : ''
+        }
+        onCancelReply={() => setReplyingTo(null)}
         onSend={(text, picture) => {
-          deliver(text, newClientId(), picture);
+          const target = replyingTo;
+          setReplyingTo(null);
+          deliver(text, newClientId(), picture, target);
         }}
         onTyping={(hasText) => (hasText ? typingNotifier.typed() : typingNotifier.stop())}
         placeholder={

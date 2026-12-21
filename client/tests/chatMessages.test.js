@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  applyOptimisticReaction,
   applyReceipts,
+  groupReactions,
   markDeleted,
   mergeLatestPage,
   mergeMessages,
@@ -188,5 +190,69 @@ describe('mergeMessages keeps the newest ticks', () => {
     const [merged] = mergeMessages([live], [edited]);
     assert.equal(merged.body, 'b');
     assert.equal(merged.receipt, 'seen');
+  });
+});
+
+describe('markDeleted with replies and reactions', () => {
+  it('clears reactions and updates child replyTo snapshots pointing to the deleted message', () => {
+    const parent = msg('m1', 'c1', '2026-01-01T00:00:01Z', {
+      body: 'Original',
+      reactions: [{ user: 'u1', emoji: '❤️' }],
+    });
+    const child = msg('m2', 'c2', '2026-01-01T00:00:02Z', {
+      body: 'Reply',
+      replyTo: { _id: 'm1', sender: 'u1', body: 'Original', image: false, deleted: false },
+    });
+    const unrelated = msg('m3', 'c3', '2026-01-01T00:00:03Z', { body: 'Other' });
+
+    const next = markDeleted([parent, child, unrelated], 'm1');
+    assert.equal(next[0].deleted, true);
+    assert.deepEqual(next[0].reactions, []);
+    assert.deepEqual(next[1].replyTo, {
+      _id: 'm1',
+      sender: 'u1',
+      body: '',
+      image: false,
+      deleted: true,
+    });
+    assert.equal(next[2], unrelated);
+  });
+});
+
+describe('groupReactions and applyOptimisticReaction', () => {
+  it('groups reactions by emoji and marks whether the viewer reacted', () => {
+    const groups = groupReactions(
+      [
+        { user: 'u1', emoji: '❤️' },
+        { user: 'u2', emoji: '🔥' },
+        { user: 'u3', emoji: '❤️' },
+      ],
+      'u3'
+    );
+    assert.deepEqual(groups, [
+      { emoji: '❤️', count: 2, reactedByMe: true },
+      { emoji: '🔥', count: 1, reactedByMe: false },
+    ]);
+  });
+
+  it('adds, replaces, toggles off, and clears a single reaction per user', () => {
+    const list = [msg('m1', 'c1', '2026-01-01T00:00:01Z', { reactions: [{ user: 'u2', emoji: '👍' }] })];
+    const added = applyOptimisticReaction(list, 'm1', 'u1', '❤️');
+    assert.deepEqual(added[0].reactions, [
+      { user: 'u2', emoji: '👍' },
+      { user: 'u1', emoji: '❤️' },
+    ]);
+
+    const replaced = applyOptimisticReaction(added, 'm1', 'u1', '🔥');
+    assert.deepEqual(replaced[0].reactions, [
+      { user: 'u2', emoji: '👍' },
+      { user: 'u1', emoji: '🔥' },
+    ]);
+
+    const toggled = applyOptimisticReaction(replaced, 'm1', 'u1', '🔥');
+    assert.deepEqual(toggled[0].reactions, [{ user: 'u2', emoji: '👍' }]);
+
+    const cleared = applyOptimisticReaction(replaced, 'm1', 'u1', null);
+    assert.deepEqual(cleared[0].reactions, [{ user: 'u2', emoji: '👍' }]);
   });
 });

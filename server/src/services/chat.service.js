@@ -15,6 +15,7 @@ import {
 const DUPLICATE_KEY_ERROR = 11000;
 const REOPEN_RACE = 'CHAT_REOPEN_RACE';
 const USER_FIELDS = '_id username displayName avatarUrl';
+const REPLY_POPULATE = { path: 'replyTo', select: '_id sender body image deletedAt' };
 
 function idOf(value) {
   return String(value?._id || value);
@@ -87,6 +88,26 @@ function receiptOf(message) {
   return 'sent';
 }
 
+function toReplyView(reply) {
+  if (!reply || typeof reply !== 'object' || !reply.sender) return null;
+  const deleted = Boolean(reply.deletedAt);
+  return {
+    _id: idOf(reply),
+    sender: idOf(reply.sender),
+    body: deleted ? '' : reply.body || '',
+    image: Boolean(reply.image) && !deleted,
+    deleted,
+  };
+}
+
+function toReactionsView(message) {
+  if (message.deletedAt || !Array.isArray(message.reactions)) return [];
+  return message.reactions.map((r) => ({
+    user: idOf(r.user),
+    emoji: r.emoji,
+  }));
+}
+
 export function toMessageView(message, viewerId = null) {
   const view = {
     _id: idOf(message),
@@ -97,6 +118,8 @@ export function toMessageView(message, viewerId = null) {
       message.image && !message.deletedAt
         ? { width: message.image.width, height: message.image.height }
         : null,
+    replyTo: toReplyView(message.replyTo),
+    reactions: toReactionsView(message),
     clientId: message.clientId,
     createdAt: message.createdAt,
     deleted: Boolean(message.deletedAt),
@@ -291,17 +314,35 @@ export async function startConversation({ userId, username, body, clientId }) {
   };
 }
 
-export async function sendMessage({ userId, conversationId, body = '', image, clientId }) {
+export async function sendMessage({
+  userId,
+  conversationId,
+  body = '',
+  image,
+  replyTo = null,
+  clientId,
+}) {
   const conversation = await loadConversationFor(userId, conversationId);
 
-  function fromPrior(prior) {
+  async function fromPrior(prior) {
     if (idOf(prior.conversation) !== idOf(conversation)) throw idempotencyConflict();
+    if (prior.replyTo) await prior.populate(REPLY_POPULATE);
     return { message: toMessageView(prior, userId), created: false };
   }
 
   const prior = await Message.findOne({ sender: userId, clientId });
   if (prior) return fromPrior(prior);
   if (conversation.status !== 'accepted') throw notAccepted();
+
+  let replyTargetId = null;
+  if (replyTo) {
+    const target = mongoose.isValidObjectId(replyTo)
+      ? await Message.findOne({ _id: replyTo, conversation: conversation._id }).select('_id')
+      : null;
+    if (!target) throw ApiError.notFound('Reply target message not found');
+    replyTargetId = target._id;
+  }
+
   const picture = image ? decodeChatImage(image.data) : null;
   const imageSize = image ? { width: image.width, height: image.height } : null;
 
@@ -310,7 +351,16 @@ export async function sendMessage({ userId, conversationId, body = '', image, cl
   try {
     await withTransaction(async (session) => {
       [message] = await Message.create(
-        [{ conversation: conversation._id, sender: userId, body, image: imageSize, clientId }],
+        [
+          {
+            conversation: conversation._id,
+            sender: userId,
+            body,
+            image: imageSize,
+            replyTo: replyTargetId,
+            clientId,
+          },
+        ],
         { session }
       );
       if (picture) await ChatImage.create([{ message: message._id, ...picture }], { session });
@@ -339,6 +389,7 @@ export async function sendMessage({ userId, conversationId, body = '', image, cl
     throw err;
   }
 
+  if (message.replyTo) await message.populate(REPLY_POPULATE);
   await markDeliveredIfOnline(message, otherId);
   for (const participantId of [String(userId), otherId]) {
     emitToUser(participantId, 'chat:message', {
@@ -365,14 +416,17 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
   const { conversation, message, own } = await loadMessageFor(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('You can only edit your own messages');
   if (message.deletedAt) throw ApiError.badRequest('A deleted message cannot be edited');
-  if (message.body === body) return { message: toMessageView(message, userId) };
+  if (message.body === body) {
+    if (message.replyTo) await message.populate(REPLY_POPULATE);
+    return { message: toMessageView(message, userId) };
+  }
 
   const result = await Message.updateOne(
     { _id: message._id, deletedAt: null },
     { $set: { body, editedAt: new Date() } }
   );
   if (result.modifiedCount !== 1) throw ApiError.badRequest('A deleted message cannot be edited');
-  const edited = await Message.findById(message._id);
+  const edited = await Message.findById(message._id).populate(REPLY_POPULATE);
 
   const previewChanged = await Conversation.updateOne(
     {
@@ -396,6 +450,59 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
   return { message: toMessageView(edited, userId) };
 }
 
+export async function reactToMessage({ userId, conversationId, messageId, emoji }) {
+  const { conversation, message } = await loadMessageFor(userId, conversationId, messageId);
+  if (conversation.status !== 'accepted') throw notAccepted();
+  if (message.deletedAt) throw ApiError.badRequest('Cannot react to a deleted message');
+
+  const actorId = String(userId);
+  const existing = (message.reactions || []).find((r) => idOf(r.user) === actorId);
+  const shouldRemove = emoji === null || (existing && existing.emoji === emoji);
+  const now = new Date();
+
+  let updated;
+  if (shouldRemove) {
+    updated = await Message.findOneAndUpdate(
+      { _id: message._id, deletedAt: null },
+      { $pull: { reactions: { user: userId } } },
+      { new: true }
+    ).populate(REPLY_POPULATE);
+  } else {
+    updated = await Message.findOneAndUpdate(
+      { _id: message._id, deletedAt: null, 'reactions.user': userId },
+      { $set: { 'reactions.$.emoji': emoji, 'reactions.$.createdAt': now } },
+      { new: true }
+    ).populate(REPLY_POPULATE);
+
+    if (!updated) {
+      updated = await Message.findOneAndUpdate(
+        { _id: message._id, deletedAt: null, 'reactions.user': { $ne: userId } },
+        { $push: { reactions: { user: userId, emoji, createdAt: now } } },
+        { new: true }
+      ).populate(REPLY_POPULATE);
+    }
+
+    if (!updated) {
+      updated = await Message.findOneAndUpdate(
+        { _id: message._id, deletedAt: null, 'reactions.user': userId },
+        { $set: { 'reactions.$.emoji': emoji, 'reactions.$.createdAt': now } },
+        { new: true }
+      ).populate(REPLY_POPULATE);
+    }
+  }
+
+  if (!updated) throw ApiError.badRequest('Cannot react to a deleted message');
+
+  const participantIds = conversation.participants.map(idOf);
+  for (const participantId of participantIds) {
+    emitToUser(participantId, 'chat:message-updated', {
+      conversationId: idOf(conversation),
+      message: toMessageView(updated, participantId),
+    });
+  }
+  return { message: toMessageView(updated, userId) };
+}
+
 export async function deleteMessage({ userId, conversationId, messageId }) {
   const { conversation, message, own } = await loadMessageFor(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('You can only delete your own messages');
@@ -404,12 +511,12 @@ export async function deleteMessage({ userId, conversationId, messageId }) {
   await withTransaction(async (session) => {
     result = await Message.updateOne(
       { _id: message._id, deletedAt: null },
-      { $set: { deletedAt: new Date(), body: '', image: null } },
+      { $set: { deletedAt: new Date(), body: '', image: null, reactions: [] } },
       { session }
     );
     await ChatImage.deleteOne({ message: message._id }, { session });
   });
-  const deleted = await Message.findById(message._id);
+  const deleted = await Message.findById(message._id).populate(REPLY_POPULATE);
   if (result.modifiedCount !== 1) return { message: toMessageView(deleted, userId) };
 
   const previewChanged = await Conversation.updateOne(
@@ -495,6 +602,7 @@ export async function listMessages({ userId, conversationId, cursor, limit }) {
     filter: { conversation: conversation._id },
     sort: 'new',
     query: { cursor, limit },
+    populate: REPLY_POPULATE,
   });
   const undelivered = items.filter((m) => idOf(m.sender) !== String(userId) && !m.deliveredAt);
   if (undelivered.length > 0) {
@@ -511,6 +619,7 @@ export async function listMessages({ userId, conversationId, cursor, limit }) {
 export async function getMessageInfo({ userId, conversationId, messageId }) {
   const { message, own } = await loadMessageFor(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('Only the sender can see message info');
+  if (message.replyTo) await message.populate(REPLY_POPULATE);
   return {
     message: toMessageView(message, userId),
     info: {
