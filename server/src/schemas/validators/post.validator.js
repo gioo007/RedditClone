@@ -1,3 +1,4 @@
+import { uploadedImageSchema } from '../image.schema.js';
 import { idParamSchema, z } from '../middleware/validate.js';
 
 export const postIdParamSchema = idParamSchema;
@@ -36,10 +37,7 @@ export const createPostBodySchema = z
       .union([safeHttpUrl, z.literal('')])
       .optional()
       .default(''),
-    imageUrl: z
-      .union([safeHttpUrl, z.literal('')])
-      .optional()
-      .default(''),
+    image: uploadedImageSchema.optional(),
   })
   .superRefine((data, ctx) => {
     if (data.type === 'link' && !data.linkUrl) {
@@ -50,11 +48,11 @@ export const createPostBodySchema = z
       });
     }
 
-    if (data.type === 'image' && !data.imageUrl) {
+    if (data.type === 'image' && !data.image) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['imageUrl'],
-        message: 'imageUrl is required when post type is image',
+        path: ['image'],
+        message: 'A photo is required when post type is image',
       });
     }
   });
@@ -63,13 +61,13 @@ export const updatePostBodySchema = z
   .object({
     content: z.string().max(40000, 'Post content cannot exceed 40,000 characters').optional(),
     linkUrl: safeHttpUrl.optional(),
-    imageUrl: safeHttpUrl.optional(),
+    image: uploadedImageSchema.optional(),
   })
   .refine(
     (data) =>
-      data.content !== undefined || data.linkUrl !== undefined || data.imageUrl !== undefined,
+      data.content !== undefined || data.linkUrl !== undefined || data.image !== undefined,
     {
-      message: 'At least one editable field (content, linkUrl, or imageUrl) must be provided',
+      message: 'At least one editable field (content, linkUrl, or image) must be provided',
     }
   );
 

@@ -1,9 +1,8 @@
 import { MAX_GROUP_NAME_LENGTH, MAX_GROUP_SIZE } from '../models/Conversation.js';
 import { ALLOWED_REACTIONS } from '../models/Message.js';
-import { MAX_CHAT_IMAGE_BYTES } from '../utils/chatImage.js';
+import { uploadedImageSchema } from './image.schema.js';
 import { cursorPaginationQuerySchema, objectIdSchema, z } from './middleware/validate.js';
 
-const MAX_IMAGE_BASE64_LENGTH = Math.ceil(MAX_CHAT_IMAGE_BYTES / 3) * 4;
 const MAX_IMAGE_SIDE = 4096;
 
 export const messageParamsSchema = z.object({
@@ -63,8 +62,7 @@ export const groupMemberParamsSchema = z.object({
 
 const imageSide = z.number().int().min(1).max(MAX_IMAGE_SIDE);
 
-const messageImage = z.object({
-  data: z.string().min(1).max(MAX_IMAGE_BASE64_LENGTH, 'The image is too large'),
+const messageImage = uploadedImageSchema.extend({
   width: imageSide,
   height: imageSide,
 });

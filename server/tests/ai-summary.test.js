@@ -337,7 +337,7 @@ describe('AI Post Summarization (B5)', () => {
     assert.equal(otherRes.status, 200);
   });
 
-  it('summarizes image posts (with and without body) and invalidates cache when imageUrl changes', async () => {
+  it('summarizes image posts (with and without body) and invalidates cache when the photo changes', async () => {
     const imagePost = await Post.create({
       title: 'Architecture Diagram',
       type: 'image',
@@ -369,12 +369,12 @@ describe('AI Post Summarization (B5)', () => {
     assert.equal(receivedInput.imageUrl, 'https://images.example.com/arch-v1.png');
     assert.equal(calls, 1);
 
-    // Updating imageUrl clears cached aiSummary
+    // Replacing the photo clears cached aiSummary
     const patchRes = await fetch(`${baseUrl}/api/posts/${imagePost._id}`, {
       method: 'PATCH',
       headers: authHeaders(author._id),
       body: JSON.stringify({
-        imageUrl: 'https://images.example.com/arch-v2.png',
+        image: { data: Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64') },
       }),
     });
     assert.equal(patchRes.status, 200);
@@ -387,7 +387,7 @@ describe('AI Post Summarization (B5)', () => {
     const secondBody = await secondRes.json();
     assert.equal(secondBody.data.cached, false);
     assert.equal(secondBody.data.summary, 'Image summary #2: Shows the service topology.');
-    assert.equal(receivedInput.imageUrl, 'https://images.example.com/arch-v2.png');
+    assert.equal(receivedInput.imageData.mimeType, 'image/jpeg');
     assert.equal(calls, 2);
   });
 });

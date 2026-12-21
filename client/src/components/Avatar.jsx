@@ -1,8 +1,10 @@
+import { resolveImageUrl } from '../utils/imageUpload.js';
+
 export default function Avatar({ user, size = 'h-8 w-8', text = 'text-sm' }) {
   if (user?.avatarUrl) {
     return (
       <img
-        src={user.avatarUrl}
+        src={resolveImageUrl(user.avatarUrl)}
         alt={user.username}
         className={`${size} rounded-full bg-zinc-200 object-cover`}
       />

@@ -27,6 +27,37 @@ describe('HivePost Frontend Mock API Adapter', () => {
     assert.notEqual(page2.data[0]._id, page1.data[0]._id);
   });
 
+  it('sets and removes the profile photo', async () => {
+    const set = await handleMockRequest('/users/me/avatar', {
+      method: 'PUT',
+      body: { data: 'abc' },
+    });
+    assert.equal(set.data.avatarUrl, 'data:image/jpeg;base64,abc');
+    const banner = await handleMockRequest('/users/me/banner', {
+      method: 'PUT',
+      body: { data: 'xyz' },
+    });
+    assert.equal(banner.data.bannerUrl, 'data:image/jpeg;base64,xyz');
+    const removed = await handleMockRequest('/users/me/avatar', { method: 'DELETE' });
+    assert.equal(removed.data.avatarUrl, '');
+    assert.equal(removed.data.bannerUrl, 'data:image/jpeg;base64,xyz');
+  });
+
+  it('publishes an image post from a photo and rejects one without', async () => {
+    const { data: hives } = await handleMockRequest('/communities');
+    const path = `/communities/${hives[0].name}/posts`;
+    const post = { title: 'Photo', type: 'image' };
+    const created = await handleMockRequest(path, {
+      method: 'POST',
+      body: { ...post, image: { data: 'abc' } },
+    });
+    assert.equal(created.data.imageUrl, 'data:image/jpeg;base64,abc');
+    await assert.rejects(
+      async () => handleMockRequest(path, { method: 'POST', body: post }),
+      /photo/
+    );
+  });
+
   it('PUT /posts/:id/vote updates score and userVote idempotently', async () => {
     const postId = '65f1a2b3c4d5e6f7a8b9c202';
     const upvoted = await handleMockRequest(`/posts/${postId}/vote`, {

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  CHAT_IMAGE_TYPES,
-  checkImageFile,
-  imageSrc,
-  prepareChatImage,
-} from '../../utils/chatImage.js';
+import { useImageDrop } from '../../hooks/useImageDrop.js';
+import { useImagePaste } from '../../hooks/useImagePaste.js';
+import { useImagePicker } from '../../hooks/useImagePicker.js';
+import { imageSrc } from '../../utils/chatImage.js';
 import { CloseIcon } from '../Icons.jsx';
+import ImageDropOverlay from '../ImageDropOverlay.jsx';
+import ImageFileButton from '../ImageFileButton.jsx';
 
 const MAX_MESSAGE_LENGTH = 2000;
 const COUNTER_FROM = 1800;
@@ -23,10 +23,21 @@ export default function MessageComposer({
 }) {
   const [text, setText] = useState('');
   const [picture, setPicture] = useState(null);
-  const [preparing, setPreparing] = useState(false);
-  const [imageError, setImageError] = useState('');
-  const fileRef = useRef(null);
   const textRef = useRef(null);
+  const {
+    pick,
+    preparing,
+    error: imageError,
+    setError: setImageError,
+  } = useImagePicker({
+    onReady: (prepared) => {
+      setPicture(prepared);
+      textRef.current?.focus();
+    },
+  });
+  const canAddImage = allowImages && !disabled;
+  useImagePaste(pick, { enabled: canAddImage });
+  const dragging = useImageDrop(pick, { enabled: canAddImage });
   const trimmed = text.trim();
   const tooLong = text.length > MAX_MESSAGE_LENGTH;
   const canSend = !disabled && !preparing && (trimmed.length > 0 || Boolean(picture)) && !tooLong;
@@ -48,24 +59,6 @@ export default function MessageComposer({
     });
   }
 
-  async function choosePicture(event) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    const problem = checkImageFile(file);
-    setImageError(problem || '');
-    if (problem) return;
-    setPreparing(true);
-    try {
-      setPicture(await prepareChatImage(file));
-      textRef.current?.focus();
-    } catch {
-      setImageError('This image couldn’t be opened. Try another one.');
-    } finally {
-      setPreparing(false);
-    }
-  }
-
   function handleKeyDown(event) {
     if (event.key === 'Escape' && replyingTo) {
       event.preventDefault();
@@ -80,12 +73,11 @@ export default function MessageComposer({
 
   return (
     <div className="border-t border-hive-border bg-hive-surface px-3 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] pt-2.5 sm:p-3">
+      <ImageDropOverlay show={dragging} />
       {replyingTo && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-hive-border bg-hive-recessed/70 px-3 py-2 text-xs">
           <div className="min-w-0 flex-1">
-            <p className="font-bold text-hive-honey">
-              Replying to {replyAuthorLabel || 'message'}
-            </p>
+            <p className="font-bold text-hive-honey">Replying to {replyAuthorLabel || 'message'}</p>
             <p className="truncate text-hive-secondary">
               {replyingTo.deleted
                 ? 'Deleted message'
@@ -134,27 +126,15 @@ export default function MessageComposer({
         }}
       >
         {allowImages && (
-          <>
-            <input
-              ref={fileRef}
-              type="file"
-              accept={CHAT_IMAGE_TYPES.join(',')}
-              onChange={choosePicture}
-              className="hidden"
-              tabIndex={-1}
-              aria-hidden="true"
-            />
-            <button
-              type="button"
-              disabled={disabled || preparing}
-              onClick={() => fileRef.current?.click()}
-              aria-label="Add an image"
-              title="Add an image"
-              className="h-10 w-10 shrink-0 rounded-full text-lg transition active:scale-95 hover:bg-hive-recessed disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              📎
-            </button>
-          </>
+          <ImageFileButton
+            onFile={pick}
+            disabled={disabled || preparing}
+            aria-label="Add an image"
+            title="Add an image. You can also drag one here or paste it with Ctrl+V"
+            className="h-10 w-10 shrink-0 rounded-full text-lg transition active:scale-95 hover:bg-hive-recessed disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            📎
+          </ImageFileButton>
         )}
         <label htmlFor="chat-composer" className="sr-only">
           Message
