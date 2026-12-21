@@ -48,6 +48,9 @@
   html {
     background-color: var(--hive-canvas);
     color: var(--hive-ink);
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
   }
 
   body {
@@ -61,6 +64,28 @@
     background-color: var(--hive-canvas);
     color: var(--hive-ink);
     caret-color: var(--hive-honey);
+    overflow-x: clip;
+  }
+
+  button,
+  a,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role='button'] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
   }
 
   ::selection {
@@ -87,6 +112,15 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Crisp flat-top & pointy-top hexagon clipping helpers for avatars and hive marks */

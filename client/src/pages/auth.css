@@ -1,16 +1,20 @@
 .auth-app-shell {
-  height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .auth-page {
-  display: grid;
-  height: 100%;
-  min-height: 0;
-  place-items: center;
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
-  padding: clamp(0.5rem, 2vh, 1.5rem) clamp(0.5rem, 3vw, 1rem);
+  padding: calc(clamp(0.75rem, 2.5vh, 1.5rem) + env(safe-area-inset-top, 0px))
+    clamp(0.75rem, 3vw, 1.25rem)
+    calc(clamp(1rem, 3vh, 1.75rem) + env(safe-area-inset-bottom, 0px));
   background-color: var(--hive-canvas);
   background-image:
     radial-gradient(ellipse at 50% 0%, rgb(245 183 0 / 20%), transparent 52%),
@@ -158,9 +162,11 @@
   cursor: pointer;
 }
 
-.auth-password-toggle:hover {
-  background: var(--hive-recessed);
-  color: var(--hive-ink);
+@media (hover: hover) and (pointer: fine) {
+  .auth-password-toggle:hover {
+    background: var(--hive-recessed);
+    color: var(--hive-ink);
+  }
 }
 
 .auth-eye-icon {
@@ -260,9 +266,11 @@
   white-space: nowrap;
 }
 
-.auth-text-button:hover,
-.auth-switch a:hover {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .auth-text-button:hover,
+  .auth-switch a:hover {
+    text-decoration: underline;
+  }
 }
 
 .auth-text-button:disabled {
@@ -319,10 +327,16 @@
   color: #1f170e;
 }
 
-.auth-submit:not(:disabled):hover {
-  transform: translateY(-1px);
-  background: var(--hive-honey-hover);
-  box-shadow: 0 8px 20px rgb(224 122 0 / 26%);
+.auth-submit:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .auth-submit:not(:disabled):hover {
+    transform: translateY(-1px);
+    background: var(--hive-honey-hover);
+    box-shadow: 0 8px 20px rgb(224 122 0 / 26%);
+  }
 }
 
 .auth-submit:disabled {

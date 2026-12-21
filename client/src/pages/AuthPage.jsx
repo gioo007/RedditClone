@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import GoogleSignInButton from '../components/GoogleSignInButton.jsx';
 import HexAvatar from '../components/HexAvatar.jsx';
@@ -126,8 +126,11 @@ function AuthField({
           <FieldIcon type={icon} />
         </span>
         <input
+          autoCapitalize={type === 'password' ? undefined : 'none'}
           autoComplete={autoComplete}
+          autoCorrect={type === 'password' ? undefined : 'off'}
           className="auth-input"
+          enterKeyHint={type === 'password' ? 'go' : 'next'}
           id={fieldId}
           maxLength={maxLength}
           minLength={minLength}
@@ -183,8 +186,6 @@ export default function AuthPage({ mode }) {
   const [errorMessage, setErrorMessage] = useState('');
   const [status, setStatus] = useState('idle');
   const successTone = useRef(null);
-  const pageRef = useRef(null);
-  const cardRef = useRef(null);
 
   useEffect(() => {
     setSignupVerify(null);
@@ -201,44 +202,6 @@ export default function AuthPage({ mode }) {
     const timer = window.setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => window.clearTimeout(timer);
   }, [resendCooldown]);
-
-  useLayoutEffect(() => {
-    const page = pageRef.current;
-    const card = cardRef.current;
-    if (!page || !card) return undefined;
-
-    const fitCard = () => {
-      const viewport = window.visualViewport;
-      const width = viewport?.width ?? window.innerWidth;
-      const height = viewport?.height ?? window.innerHeight;
-      const pageStyle = window.getComputedStyle(page);
-      const horizontalPadding =
-        parseFloat(pageStyle.paddingLeft) + parseFloat(pageStyle.paddingRight);
-      const verticalPadding =
-        parseFloat(pageStyle.paddingTop) + parseFloat(pageStyle.paddingBottom);
-
-      card.style.zoom = '1';
-      card.style.maxHeight = 'none';
-      card.style.overflowY = 'visible';
-      const availableWidth = Math.max(1, width - horizontalPadding);
-      const availableHeight = Math.max(1, height - verticalPadding);
-      const scale = Math.min(
-        1,
-        availableWidth / card.offsetWidth,
-        availableHeight / card.scrollHeight
-      );
-      card.style.zoom = String(scale);
-    };
-
-    fitCard();
-    window.addEventListener('resize', fitCard);
-    window.visualViewport?.addEventListener('resize', fitCard);
-
-    return () => {
-      window.removeEventListener('resize', fitCard);
-      window.visualViewport?.removeEventListener('resize', fitCard);
-    };
-  }, [errorMessage, fieldErrors, googlePending, isSignup, signupVerify, values.password]);
 
   function updateField(event) {
     const { name, value } = event.target;
@@ -487,8 +450,8 @@ export default function AuthPage({ mode }) {
   }
 
   return (
-    <main className="auth-page honeycomb-subtle" ref={pageRef}>
-      <section className="auth-card" ref={cardRef} aria-labelledby="auth-title">
+    <main className="auth-page honeycomb-subtle">
+      <section className="auth-card" aria-labelledby="auth-title">
         <Link aria-label="HivePost home" className="auth-brand" to="/">
           <HiveLogoMark className="auth-brand-logo" />
           <span>

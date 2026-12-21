@@ -287,7 +287,7 @@ export default function HomePage({ mode = 'home' }) {
                       setSort(id);
                     }
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition active:scale-95 ${
                     sort === id
                       ? 'bg-hive-nectar text-hive-honey'
                       : 'text-hive-muted hover:bg-hive-recessed hover:text-hive-ink'

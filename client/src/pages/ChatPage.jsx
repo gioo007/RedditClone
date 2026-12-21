@@ -119,7 +119,7 @@ function NewChat({ username }) {
       <div className="flex items-center gap-3 border-b border-hive-border px-3 py-2.5">
         <Link
           to="/chat"
-          className="rounded-full px-2 py-1 text-sm font-bold text-hive-secondary hover:bg-hive-recessed md:hidden"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-base font-bold text-hive-secondary transition active:scale-95 hover:bg-hive-recessed md:hidden"
           aria-label="Back to chats"
         >
           ←
@@ -242,7 +242,7 @@ export default function ChatPage() {
   const detailOpen = Boolean(conversationId || username);
 
   return (
-    <div className="grid h-[calc(100vh-7.5rem)] min-h-[420px] overflow-hidden rounded-2xl border border-hive-border bg-hive-surface shadow-hive md:grid-cols-[320px_1fr]">
+    <div className="grid h-[calc(100dvh-3.5rem-env(safe-area-inset-top,0px))] min-h-0 overflow-hidden bg-hive-surface md:h-[calc(100dvh-6.5rem)] md:min-h-[420px] md:grid-cols-[320px_1fr] md:rounded-2xl md:border md:border-hive-border md:shadow-hive">
       <aside
         className={`min-h-0 border-hive-border md:block md:border-r ${detailOpen ? 'hidden' : 'block'}`}
       >

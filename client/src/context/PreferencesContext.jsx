@@ -47,11 +47,16 @@ export function PreferencesProvider({ children }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (prefs.theme === 'dark') {
+    const isDark = prefs.theme === 'dark';
+    if (isDark) {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
+    const themeColor = isDark ? '#1d1812' : '#fffdf8';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+      meta.setAttribute('content', themeColor);
+    });
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
     } catch {

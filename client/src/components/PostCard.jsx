@@ -88,9 +88,9 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
           isCompact ? 'p-2.5' : 'p-0'
         }`}
       >
-        {/* Vote rail */}
+        {/* Vote rail (tablet / desktop) */}
         <div
-          className={`flex shrink-0 flex-col items-center justify-start gap-1 ${
+          className={`hidden shrink-0 flex-col items-center justify-start gap-1 sm:flex ${
             isCompact
               ? 'mr-2.5 w-9 pt-0.5'
               : 'w-12 rounded-l-2xl border-r border-hive-border/70 bg-hive-recessed/55 py-3.5'
@@ -101,7 +101,7 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
             onClick={() => votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)}
             aria-label="Upvote post"
             aria-pressed={post.userVote === 1}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition active:scale-90 ${
               post.userVote === 1
                 ? 'bg-hive-nectar text-hive-honey'
                 : 'text-hive-muted hover:bg-hive-nectar/70 hover:text-hive-honey'
@@ -129,7 +129,7 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
             }
             aria-label="Downvote post"
             aria-pressed={post.userVote === -1}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition active:scale-90 ${
               post.userVote === -1
                 ? 'bg-hive-downvoteSoft text-hive-downvote'
                 : 'text-hive-muted hover:bg-hive-downvoteSoft/70 hover:text-hive-downvote'
@@ -140,7 +140,7 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
         </div>
 
         {/* Content body */}
-        <div className={`min-w-0 flex-1 ${isCompact ? 'py-0.5' : 'p-4'}`}>
+        <div className={`min-w-0 flex-1 ${isCompact ? 'py-0.5' : 'p-3.5 sm:p-4'}`}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-hive-muted">
             {!hideCommunity && post.community?.name && (
               <>
@@ -240,9 +240,54 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
 
           {/* Action bar */}
           <div className="mt-3 flex flex-wrap items-center gap-1 text-xs font-semibold text-hive-muted">
+            {/* Horizontal mobile vote pill (< sm) */}
+            <div className="mr-1 inline-flex items-center rounded-full border border-hive-border bg-hive-recessed/70 p-0.5 sm:hidden">
+              <button
+                type="button"
+                onClick={() =>
+                  votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)
+                }
+                aria-label="Upvote post"
+                aria-pressed={post.userVote === 1}
+                className={`flex h-7 w-7 items-center justify-center rounded-full transition active:scale-90 ${
+                  post.userVote === 1
+                    ? 'bg-hive-nectar text-hive-honey'
+                    : 'text-hive-muted hover:text-hive-honey'
+                }`}
+              >
+                <UpvoteIcon className="h-3.5 w-3.5" filled={post.userVote === 1} />
+              </button>
+              <span
+                className={`min-w-[1.5rem] px-1 text-center tabular-nums text-xs font-extrabold ${
+                  post.userVote === 1
+                    ? 'text-hive-honey'
+                    : post.userVote === -1
+                      ? 'text-hive-downvote'
+                      : 'text-hive-ink'
+                }`}
+              >
+                {formatCompact(post.score)}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id)
+                }
+                aria-label="Downvote post"
+                aria-pressed={post.userVote === -1}
+                className={`flex h-7 w-7 items-center justify-center rounded-full transition active:scale-90 ${
+                  post.userVote === -1
+                    ? 'bg-hive-downvoteSoft text-hive-downvote'
+                    : 'text-hive-muted hover:text-hive-downvote'
+                }`}
+              >
+                <DownvoteIcon className="h-3.5 w-3.5" filled={post.userVote === -1} />
+              </button>
+            </div>
+
             <Link
               to={`/post/${post._id}`}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition hover:bg-hive-recessed hover:text-hive-ink"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition active:scale-95 hover:bg-hive-recessed hover:text-hive-ink sm:px-2.5"
             >
               <CommentIcon className="h-4 w-4" />
               <span className="tabular-nums">{post.commentCount}</span>

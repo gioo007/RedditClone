@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useHive } from '../context/HiveContext.jsx';
+import { usePreferences } from '../context/PreferencesContext.jsx';
 import HexAvatar from './HexAvatar.jsx';
 import {
   BookmarkIcon,
@@ -8,8 +10,10 @@ import {
   FeedbackIcon,
   FlameIcon,
   HomeIcon,
+  MoonIcon,
   PlusIcon,
   SettingsIcon,
+  SunIcon,
   UserIcon,
 } from './Icons.jsx';
 
@@ -35,7 +39,17 @@ function SidebarLink({ to, icon, label, end = false, onClick }) {
 
 export default function Sidebar({ mobileOpen, onCloseMobile, onOpenFeedback }) {
   const { communities, activeUser, isAuthenticated } = useHive();
+  const { prefs, toggleTheme } = usePreferences();
   const joinedHives = isAuthenticated ? communities.filter((c) => c.isMember) : [];
+
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileOpen]);
 
   const navContent = (
     <nav aria-label="Primary navigation" className="flex h-full flex-col gap-5 px-3 py-4">
@@ -147,6 +161,18 @@ export default function Sidebar({ mobileOpen, onCloseMobile, onOpenFeedback }) {
           label="Settings"
           onClick={onCloseMobile}
         />
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-semibold text-hive-secondary transition active:scale-[0.98] hover:bg-hive-recessed hover:text-hive-ink sm:hidden"
+        >
+          {prefs.theme === 'dark' ? (
+            <SunIcon className="h-[18px] w-[18px] shrink-0 text-hive-gold" />
+          ) : (
+            <MoonIcon className="h-[18px] w-[18px] shrink-0" />
+          )}
+          <span className="truncate">{prefs.theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+        </button>
         {onOpenFeedback && (
           <button
             type="button"
@@ -167,7 +193,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile, onOpenFeedback }) {
   return (
     <>
       {/* Desktop persistent rail */}
-      <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 overflow-y-auto border-r border-hive-border bg-hive-surface/75 lg:block">
+      <aside className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-60 shrink-0 overflow-y-auto overscroll-contain border-r border-hive-border bg-hive-surface/75 lg:block">
         {navContent}
       </aside>
 
@@ -180,8 +206,8 @@ export default function Sidebar({ mobileOpen, onCloseMobile, onOpenFeedback }) {
             onClick={onCloseMobile}
             className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
           />
-          <aside className="relative z-10 flex h-full w-72 max-w-[82vw] flex-col border-r border-hive-border bg-hive-surface shadow-hivePop">
-            <div className="flex h-14 items-center justify-between border-b border-hive-border px-4">
+          <aside className="relative z-10 flex h-[100dvh] w-72 max-w-[82vw] flex-col border-r border-hive-border bg-hive-surface pt-[env(safe-area-inset-top,0px)] shadow-hivePop">
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-hive-border px-4">
               <span className="text-base font-extrabold tracking-tight text-hive-ink">
                 Hive<span className="text-hive-honey">Post</span>
               </span>
@@ -189,12 +215,14 @@ export default function Sidebar({ mobileOpen, onCloseMobile, onOpenFeedback }) {
                 type="button"
                 onClick={onCloseMobile}
                 aria-label="Close menu"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-hive-muted hover:bg-hive-recessed hover:text-hive-ink"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-hive-muted transition active:scale-95 hover:bg-hive-recessed hover:text-hive-ink"
               >
                 <CloseIcon className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto">{navContent}</div>
+            <div className="flex-1 overflow-y-auto overscroll-contain pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+              {navContent}
+            </div>
           </aside>
         </div>
       )}

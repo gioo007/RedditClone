@@ -222,14 +222,14 @@ export default function SettingsPage() {
         <aside className="md:col-span-4 lg:col-span-3">
           <nav
             aria-label="Settings sections"
-            className="flex gap-1 overflow-x-auto rounded-2xl border border-hive-border bg-hive-surface p-2 md:flex-col"
+            className="no-scrollbar flex gap-1 overflow-x-auto overscroll-contain rounded-2xl border border-hive-border bg-hive-surface p-1.5 md:flex-col md:p-2"
           >
             {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => selectTab(id)}
-                className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition md:text-sm ${
+                className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-left text-xs font-bold transition active:scale-95 md:gap-2.5 md:py-2.5 md:text-sm ${
                   activeTab === id
                     ? 'bg-hive-nectar text-hive-honey'
                     : 'text-hive-secondary hover:bg-hive-recessed hover:text-hive-ink'

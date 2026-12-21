@@ -79,7 +79,7 @@ export default function MessageComposer({
   }
 
   return (
-    <div className="border-t border-hive-border bg-hive-surface p-3">
+    <div className="border-t border-hive-border bg-hive-surface px-3 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] pt-2.5 sm:p-3">
       {replyingTo && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-hive-border bg-hive-recessed/70 px-3 py-2 text-xs">
           <div className="min-w-0 flex-1">
@@ -150,7 +150,7 @@ export default function MessageComposer({
               onClick={() => fileRef.current?.click()}
               aria-label="Add an image"
               title="Add an image"
-              className="h-10 w-10 shrink-0 rounded-full text-lg hover:bg-hive-recessed disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-10 w-10 shrink-0 rounded-full text-lg transition active:scale-95 hover:bg-hive-recessed disabled:cursor-not-allowed disabled:opacity-50"
             >
               📎
             </button>
@@ -163,6 +163,7 @@ export default function MessageComposer({
           ref={textRef}
           id="chat-composer"
           rows={1}
+          enterKeyHint="send"
           value={text}
           disabled={disabled}
           onChange={(event) => {
@@ -176,7 +177,7 @@ export default function MessageComposer({
         <button
           type="submit"
           disabled={!canSend}
-          className="h-10 shrink-0 rounded-full bg-hive-honey px-4 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#1F170E]"
+          className="h-10 shrink-0 rounded-full bg-hive-honey px-4 text-xs font-bold text-[#FFFDF8] transition active:scale-95 hover:bg-hive-honeyHover disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#1F170E]"
         >
           Send
         </button>

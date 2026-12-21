@@ -26,6 +26,7 @@ import { isUserCommunityModerator } from '../utils/hiveHelpers.js';
 import { createVoteQueueManager } from '../utils/voteQueue.js';
 
 const MAX_COMMENT_DEPTH = 10;
+const MAX_MOBILE_VISUAL_INDENT = 4;
 const MAX_VISUAL_INDENT = 6;
 
 function CommentNode({
@@ -104,11 +105,13 @@ function CommentNode({
   }
 
   const indentClass =
-    comment.depth > 0 && comment.depth <= MAX_VISUAL_INDENT
-      ? 'mt-3 border-l-2 border-hive-border pl-3.5 sm:pl-4'
-      : comment.depth > MAX_VISUAL_INDENT
-        ? 'mt-3 border-l-2 border-hive-border pl-2'
-        : 'mt-4';
+    comment.depth > 0 && comment.depth <= MAX_MOBILE_VISUAL_INDENT
+      ? 'mt-3 border-l-2 border-hive-border pl-2.5 sm:pl-4'
+      : comment.depth > MAX_MOBILE_VISUAL_INDENT && comment.depth <= MAX_VISUAL_INDENT
+        ? 'mt-3 border-l-2 border-hive-border pl-1 sm:pl-4'
+        : comment.depth > MAX_VISUAL_INDENT
+          ? 'mt-3 border-l-2 border-hive-border pl-1 sm:pl-2'
+          : 'mt-4';
 
   return (
     <div id={`comment-${comment._id}`} className={`rounded-lg ${indentClass}`}>
@@ -792,7 +795,7 @@ export default function PostDetailPage() {
       </div>
 
       {/* Main Post Article */}
-      <article className="rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6">
+      <article className="rounded-2xl border border-hive-border bg-hive-surface p-4 shadow-hive sm:p-6">
         <div className="flex flex-wrap items-center gap-2 text-xs text-hive-muted">
           <Link
             to={`/h/${post.community?.name || ''}`}
