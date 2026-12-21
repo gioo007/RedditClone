@@ -98,7 +98,7 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
         >
           <button
             type="button"
-            onClick={() => votePost(post._id, 1, post.userVote || 0)}
+            onClick={() => votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)}
             aria-label="Upvote post"
             aria-pressed={post.userVote === 1}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
@@ -115,7 +115,7 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
               post.userVote === 1
                 ? 'text-hive-honey'
                 : post.userVote === -1
-                  ? 'text-hive-secondary'
+                  ? 'text-hive-downvote'
                   : 'text-hive-ink'
             }`}
           >
@@ -124,13 +124,15 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
 
           <button
             type="button"
-            onClick={() => votePost(post._id, -1, post.userVote || 0)}
+            onClick={() =>
+              votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id)
+            }
             aria-label="Downvote post"
             aria-pressed={post.userVote === -1}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
               post.userVote === -1
-                ? 'bg-hive-recessed text-hive-ink'
-                : 'text-hive-muted hover:bg-hive-recessed hover:text-hive-ink'
+                ? 'bg-hive-downvoteSoft text-hive-downvote'
+                : 'text-hive-muted hover:bg-hive-downvoteSoft/70 hover:text-hive-downvote'
             }`}
           >
             <DownvoteIcon className="h-4 w-4" filled={post.userVote === -1} />

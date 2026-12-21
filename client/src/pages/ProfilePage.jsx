@@ -13,6 +13,7 @@ import {
 import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
 import Markdown from '../components/Markdown.jsx';
 import PostCard from '../components/PostCard.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useChat } from '../context/ChatContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
@@ -23,6 +24,7 @@ import { applyPostMutationToList } from '../utils/hiveHelpers.js';
 
 export default function ProfilePage() {
   const { username } = useParams();
+  const { isLoading: authLoading } = useAuth();
   const { activeUser, isAuthenticated, savedPostIds, subscribePostEvents } = useHive();
   const { prefs } = usePreferences();
   const { enabled: chatEnabled } = useChat();
@@ -99,7 +101,7 @@ export default function ProfilePage() {
   } = useCursorPagination({
     fetcher: userPostsFetcher,
     deps: [targetUsername, postSort, isAuthenticated],
-    enabled: Boolean(profile && targetUsername),
+    enabled: !authLoading && Boolean(profile && targetUsername),
     limit: 20,
   });
 
@@ -123,8 +125,8 @@ export default function ProfilePage() {
     reload: reloadComments,
   } = useCursorPagination({
     fetcher: userCommentsFetcher,
-    deps: [targetUsername],
-    enabled: Boolean(profile && targetUsername),
+    deps: [targetUsername, isAuthenticated],
+    enabled: !authLoading && Boolean(profile && targetUsername),
     limit: 20,
   });
 

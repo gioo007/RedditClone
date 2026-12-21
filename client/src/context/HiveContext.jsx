@@ -10,6 +10,7 @@ import {
 import { socialService } from '../api/socialService.js';
 import { useNotificationFeed } from '../hooks/useNotificationFeed.js';
 import { mergeSavedPostIds } from '../utils/hiveHelpers.js';
+import { createVoteQueueManager } from '../utils/voteQueue.js';
 import { useAuth } from './AuthContext.jsx';
 
 function removeLegacySavedPosts() {
@@ -120,6 +121,7 @@ export function HiveProvider({ children }) {
   useEffect(() => {
     activeUserIdRef.current = activeUserId;
     savingRef.current = new Set();
+    voteQueueRef.current?.reset();
     setLoadedSavedIds([]);
     setSaveChanges({});
     if (!activeUserId) return undefined;
@@ -147,35 +149,84 @@ export function HiveProvider({ children }) {
     [subscribePostEvents]
   );
 
+  const voteQueueRef = useRef(null);
+  if (!voteQueueRef.current) {
+    voteQueueRef.current = createVoteQueueManager({
+      sendVote: async (postId, value) => {
+        const res = await socialService.votePost(postId, value);
+        return res.data;
+      },
+      onOptimistic: ({ targetId, userVote, score }) => {
+        emitPostEvent({
+          type: 'patched',
+          postId: targetId,
+          patch: {
+            userVote,
+            ...(typeof score === 'number' ? { score } : {}),
+          },
+        });
+      },
+      onConfirmed: ({ targetId, data, voteDelta, optimisticVote, optimisticScore, meta }) => {
+        emitPostEvent({
+          type: 'patched',
+          postId: targetId,
+          patch: {
+            score: optimisticScore,
+            upvoteCount: data?.upvoteCount,
+            downvoteCount: data?.downvoteCount,
+            userVote: optimisticVote,
+          },
+        });
+        if (
+          voteDelta !== 0 &&
+          meta?.authorId &&
+          activeUserIdRef.current &&
+          String(meta.authorId) === String(activeUserIdRef.current)
+        ) {
+          setUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  karma: {
+                    post: (prev.karma?.post || 0) + voteDelta,
+                    comment: prev.karma?.comment || 0,
+                  },
+                }
+              : prev
+          );
+        }
+      },
+      onError: ({ targetId, err, confirmedVote, confirmedScore }) => {
+        emitPostEvent({
+          type: 'patched',
+          postId: targetId,
+          patch: {
+            userVote: confirmedVote,
+            ...(typeof confirmedScore === 'number' ? { score: confirmedScore } : {}),
+          },
+        });
+        pushToast(err?.message || 'Could not update vote', 'danger');
+      },
+    });
+  }
+
   const votePost = useCallback(
-    async (postId, requestedValue, currentVote = 0) => {
+    async (postId, requestedValue, currentVote = 0, currentScore = null, authorId = null) => {
       if (!isAuthenticated) {
         pushToast('Sign in to vote on posts', 'danger');
         return null;
       }
 
-      const nextValue = currentVote === requestedValue ? 0 : requestedValue;
-
-      try {
-        const res = await socialService.votePost(postId, nextValue);
-        const updated = res.data;
-        emitPostEvent({
-          type: 'patched',
-          postId,
-          patch: {
-            score: updated.score,
-            upvoteCount: updated.upvoteCount,
-            downvoteCount: updated.downvoteCount,
-            userVote: updated.userVote,
-          },
-        });
-        return updated;
-      } catch (err) {
-        pushToast(err.message || 'Could not update vote', 'danger');
-        return null;
-      }
+      await voteQueueRef.current.submit({
+        targetId: postId,
+        requestedValue,
+        currentVote,
+        currentScore,
+        meta: authorId ? { authorId } : null,
+      });
+      return null;
     },
-    [isAuthenticated, emitPostEvent, pushToast]
+    [isAuthenticated, pushToast]
   );
 
   const toggleSavePost = useCallback(

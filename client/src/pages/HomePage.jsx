@@ -90,7 +90,7 @@ export default function HomePage({ mode = 'home' }) {
   } = useCursorPagination({
     fetcher: feedFetcher,
     deps: [mode, feedScope, sort, isAuthenticated],
-    enabled: mode !== 'saved',
+    enabled: mode !== 'saved' && !authLoading,
     limit: 20,
   });
 
@@ -107,7 +107,7 @@ export default function HomePage({ mode = 'home' }) {
       ? { ...saved, loading: saved.loading || authLoading }
       : {
           posts: feedPosts,
-          loading: feedLoading,
+          loading: feedLoading || authLoading,
           loadingMore,
           error: feedError,
           loadMoreError,

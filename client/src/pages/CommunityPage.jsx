@@ -13,6 +13,7 @@ import {
 } from '../components/Icons.jsx';
 import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
 import PostCard from '../components/PostCard.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { useCursorPagination } from '../hooks/useCursorPagination.js';
 import { formatCompact, formatJoinDate } from '../utils/formatters.js';
@@ -20,6 +21,7 @@ import { applyPostMutationToList, isUserCommunityModerator } from '../utils/hive
 
 export default function CommunityPage() {
   const { communityName } = useParams();
+  const { isLoading: authLoading } = useAuth();
   const {
     activeUser,
     isAuthenticated,
@@ -50,8 +52,9 @@ export default function CommunityPage() {
   }, [communityName]);
 
   useEffect(() => {
+    if (authLoading) return;
     loadCommunity();
-  }, [loadCommunity, isAuthenticated]);
+  }, [loadCommunity, authLoading, isAuthenticated]);
 
   useEffect(() => {
     return subscribeCommunityEvents((event) => {
@@ -88,7 +91,7 @@ export default function CommunityPage() {
   } = useCursorPagination({
     fetcher: postsFetcher,
     deps: [communityName, sort, isAuthenticated],
-    enabled: Boolean(hive),
+    enabled: !authLoading && Boolean(hive),
     limit: 20,
   });
 
@@ -103,7 +106,7 @@ export default function CommunityPage() {
     });
   }, [subscribePostEvents, setHivePosts]);
 
-  if (hiveLoading && !hive) {
+  if ((hiveLoading || authLoading) && !hive) {
     return (
       <main className="mx-auto max-w-6xl space-y-5">
         <div className="animate-pulse rounded-2xl border border-hive-border bg-hive-surface p-6">

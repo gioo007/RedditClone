@@ -5,6 +5,8 @@
 :root {
   --hive-honey: #e07a00;
   --hive-honey-hover: #c46500;
+  --hive-downvote: #4f46e5;
+  --hive-downvote-soft: #eef2ff;
   --hive-gold: #f5b700;
   --hive-amber: #f59e0b;
   --hive-nectar: #fff3d6;
@@ -24,6 +26,8 @@
 .dark {
   --hive-honey: #f59e0b;
   --hive-honey-hover: #fbbf24;
+  --hive-downvote: #818cf8;
+  --hive-downvote-soft: #232046;
   --hive-gold: #facc15;
   --hive-amber: #f59e0b;
   --hive-nectar: #362812;
