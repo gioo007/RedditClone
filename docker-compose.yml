@@ -15,7 +15,7 @@ x-server-common: &server-common # Shared settings reused by both server containe
     JWT_ISSUER: ${JWT_ISSUER:-reddit-clone-api}
     JWT_AUDIENCE: ${JWT_AUDIENCE:-reddit-clone-client}
     AI_API_KEY: ${AI_API_KEY:-}
-    AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}
+    AI_MODEL: ${AI_MODEL:-gemini-3.5-flash-lite}
     CLIENT_URL: ${CLIENT_URL:-http://localhost:5173}
 
 services:

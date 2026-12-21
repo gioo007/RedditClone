@@ -59,7 +59,7 @@ export function preparePostSummaryInput({
 
 async function defaultGeneratePostSummary(postInput) {
   const apiKey = env.aiApiKey;
-  const model = env.aiModel || 'gemini-2.5-flash';
+  const model = env.aiModel || 'gemini-3.5-flash-lite';
 
   if (!apiKey) {
     throw ApiError.aiServiceError('AI summarization service is not configured on the server');
