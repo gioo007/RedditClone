@@ -6,16 +6,28 @@ import {
   groupErrorText,
   isGroup,
   memberCountText,
-  parseUsernames,
+  peopleQuery,
+  rankPeople,
   seenByText,
   showsSender,
   typingText,
 } from '../src/utils/groupChat.js';
 
 describe('group chat helpers', () => {
-  it('parses usernames however people type them', () => {
-    assert.deepEqual(parseUsernames('u/Sara, @omar sara\n/u/lee'), ['sara', 'omar', 'lee']);
-    assert.deepEqual(parseUsernames(' , '), []);
+  it('cleans up what was typed in the people search', () => {
+    assert.equal(peopleQuery('  G '), 'g');
+    assert.equal(peopleQuery('u/Gio'), 'gio');
+    assert.equal(peopleQuery('/u/gio'), 'gio');
+    assert.equal(peopleQuery('@gio'), 'gio');
+    assert.equal(peopleQuery(' u/ '), '');
+  });
+
+  it('lists usernames starting with the search first and hides people already there', () => {
+    const user = (username, displayName = '') => ({ _id: `id-${username}`, username, displayName });
+    const users = [user('omar', 'Greg'), user('magy'), user('gio'), user('gamal'), user('george')];
+    const names = (hiddenIds) => rankPeople(users, 'g', hiddenIds).map((u) => u.username);
+    assert.deepEqual(names([]), ['gamal', 'george', 'gio', 'magy', 'omar']);
+    assert.deepEqual(names(['id-gio', 'id-omar']), ['gamal', 'george', 'magy']);
   });
 
   it('describes who is typing', () => {

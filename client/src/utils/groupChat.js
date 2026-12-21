@@ -13,12 +13,22 @@ export function memberCountText(count) {
   return `${count} ${count === 1 ? 'member' : 'members'}`;
 }
 
-export function parseUsernames(text) {
-  const names = text
-    .split(/[\s,]+/)
-    .map((name) => name.replace(/^(\/?u\/|@)/i, '').toLowerCase())
-    .filter(Boolean);
-  return [...new Set(names)];
+export function peopleQuery(text) {
+  return text
+    .trim()
+    .replace(/^(\/?u\/|@)/i, '')
+    .toLowerCase();
+}
+
+export function rankPeople(users, query, hiddenIds) {
+  const hidden = new Set(hiddenIds);
+  const rank = ({ username }) => {
+    if (username.startsWith(query)) return 0;
+    return username.includes(query) ? 1 : 2;
+  };
+  return users
+    .filter((user) => !hidden.has(user._id))
+    .sort((a, b) => rank(a) - rank(b) || a.username.localeCompare(b.username));
 }
 
 export function typingText(usernames) {
