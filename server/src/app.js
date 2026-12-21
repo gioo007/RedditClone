@@ -36,6 +36,13 @@ export function createApp({ registerExtraRoutes } = {}) {
     app.use(morgan(':method :status :response-time ms'));
   }
 
+  if (env.nodeEnv !== 'production') {
+    app.use((_req, res, next) => {
+      res.setHeader('X-Instance-Id', env.instanceId);
+      next();
+    });
+  }
+
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/openapi.json', (_req, res) => {
