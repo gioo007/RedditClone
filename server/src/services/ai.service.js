@@ -564,9 +564,10 @@ export async function defaultGeneratePostSummary(
   const { prompt } = preparePostSummaryInput(postInput);
 
   const hasImageUrl = Boolean(String(postInput?.imageUrl || '').trim());
-  const imageInlineData = hasImageUrl
+  const fetchedImage = hasImageUrl
     ? await fetchImageInlineData(postInput.imageUrl, { fetchImpl, lookupImpl })
     : null;
+  const imageInlineData = postInput?.imageData || fetchedImage;
 
   const buildUserParts = (includeImage) => {
     if (includeImage && imageInlineData) {
@@ -583,9 +584,10 @@ export async function defaultGeneratePostSummary(
       ];
     }
 
-    const fallbackNote = hasImageUrl
-      ? '\n\n(Note: the attached image could not be fetched for visual inspection; summarize accurately using the available post metadata without inventing visual details.)'
-      : '';
+    const fallbackNote =
+      hasImageUrl || imageInlineData
+        ? '\n\n(Note: the attached image could not be fetched for visual inspection; summarize accurately using the available post metadata without inventing visual details.)'
+        : '';
 
     return [{ text: `Summarize the following post:\n\n${prompt}${fallbackNote}` }];
   };

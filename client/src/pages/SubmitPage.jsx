@@ -2,9 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import HexAvatar from '../components/HexAvatar.jsx';
 import { FileTextIcon, ImageIcon, LinkIcon } from '../components/Icons.jsx';
+import ImageDropOverlay from '../components/ImageDropOverlay.jsx';
+import ImageField from '../components/ImageField.jsx';
 import { MarkdownHint } from '../components/Markdown.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
+import { useImageDrop } from '../hooks/useImageDrop.js';
+import { useImagePaste } from '../hooks/useImagePaste.js';
+import { useImagePicker } from '../hooks/useImagePicker.js';
 
 export default function SubmitPage() {
   const [searchParams] = useSearchParams();
@@ -22,9 +27,18 @@ export default function SubmitPage() {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
+  const [picture, setPicture] = useState(null);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const { pick, preparing, error: imageError } = useImagePicker({ onReady: setPicture });
+  const canAddPhoto = isAuthenticated && !submitting;
+  useImagePaste(pickPhoto, { enabled: canAddPhoto });
+  const dragging = useImageDrop(pickPhoto, { enabled: canAddPhoto });
+
+  function pickPhoto(file) {
+    setType('image');
+    pick(file);
+  }
 
   useEffect(() => {
     if (!hiveName && communities.length > 0) {
@@ -87,8 +101,8 @@ export default function SubmitPage() {
       setError('Enter a valid URL for a link post.');
       return;
     }
-    if (type === 'image' && !imageUrl.trim()) {
-      setError('Enter an image URL for an image post.');
+    if (type === 'image' && !picture) {
+      setError('Add a photo for an image post.');
       return;
     }
 
@@ -99,7 +113,7 @@ export default function SubmitPage() {
         type,
         content: content.trim(),
         linkUrl: type === 'link' ? linkUrl.trim() : '',
-        imageUrl: type === 'image' ? imageUrl.trim() : '',
+        ...(type === 'image' ? { image: { data: picture.data } } : {}),
       });
       navigate(`/post/${created._id}`);
     } catch (err) {
@@ -113,6 +127,7 @@ export default function SubmitPage() {
 
   return (
     <main className="mx-auto max-w-3xl space-y-5">
+      <ImageDropOverlay show={dragging} />
       <div>
         <h1 className="text-xl font-extrabold tracking-tight text-hive-ink">Create a Post</h1>
         <p className="mt-0.5 text-sm text-hive-muted">
@@ -197,7 +212,7 @@ export default function SubmitPage() {
           />
         </div>
 
-        {/* Conditional Link / Image URL */}
+        {/* Conditional Link / Image */}
         {type === 'link' && (
           <div>
             <label htmlFor="post-link" className="text-sm font-bold text-hive-ink">
@@ -215,28 +230,14 @@ export default function SubmitPage() {
         )}
 
         {type === 'image' && (
-          <div>
-            <label htmlFor="post-image" className="text-sm font-bold text-hive-ink">
-              Image URL
-            </label>
-            <input
-              id="post-image"
-              type="url"
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="https://images.unsplash.com/..."
-              className="mt-1.5 h-11 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink placeholder:text-hive-muted focus:border-hive-honey focus:outline-none"
-            />
-            {/^https?:\/\//i.test(imageUrl.trim()) && (
-              <div className="mt-3 overflow-hidden rounded-xl border border-hive-border bg-hive-recessed/50">
-                <img
-                  src={imageUrl.trim()}
-                  alt="Post preview"
-                  className="max-h-64 w-full object-contain"
-                />
-              </div>
-            )}
-          </div>
+          <ImageField
+            picture={picture}
+            preparing={preparing}
+            error={imageError}
+            disabled={submitting}
+            onFile={pickPhoto}
+            onClear={() => setPicture(null)}
+          />
         )}
 
         {/* Body */}
@@ -273,7 +274,7 @@ export default function SubmitPage() {
           </Link>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || preparing}
             className="rounded-full bg-hive-honey px-6 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover disabled:opacity-50 dark:text-[#1F170E]"
           >
             {submitting ? 'Publishing…' : 'Publish to Hive'}

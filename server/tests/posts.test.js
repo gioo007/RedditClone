@@ -154,7 +154,7 @@ describe('Posts Component (#5)', () => {
       assert.equal(body.error.code, 'UNAUTHORIZED');
     });
 
-    it('POST /api/communities/:name/posts enforces linkUrl, imageUrl, and safe http(s) URLs (400)', async () => {
+    it('POST /api/communities/:name/posts enforces linkUrl, image, and safe http(s) URLs (400)', async () => {
       const missingLink = await fetch(`${baseUrl}/api/communities/webdev/posts`, {
         method: 'POST',
         headers: authHeaders(validationUser._id),
@@ -168,11 +168,11 @@ describe('Posts Component (#5)', () => {
       const missingImage = await fetch(`${baseUrl}/api/communities/webdev/posts`, {
         method: 'POST',
         headers: authHeaders(validationUser._id),
-        body: JSON.stringify({ title: 'Image without URL', type: 'image' }),
+        body: JSON.stringify({ title: 'Image without photo', type: 'image' }),
       });
       assert.equal(missingImage.status, 400);
       const missingImageBody = await missingImage.json();
-      assert.ok(missingImageBody.error.details.some((d) => d.field === 'imageUrl'));
+      assert.ok(missingImageBody.error.details.some((d) => d.field === 'image'));
 
       const xssUrl = await fetch(`${baseUrl}/api/communities/webdev/posts`, {
         method: 'POST',
@@ -305,7 +305,7 @@ describe('Posts Component (#5)', () => {
         body: JSON.stringify({
           title: 'Architecture Diagram',
           type: 'image',
-          imageUrl: 'https://example.com/diagram.png',
+          image: { data: Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64') },
         }),
       });
       assert.equal(imageRes.status, 201);

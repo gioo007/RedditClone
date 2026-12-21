@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { Community, Post } from '../models/index.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -7,6 +8,7 @@ import {
   parsePaginationParams,
 } from '../utils/pagination.js';
 import { generatePostSummary } from './ai.service.js';
+import { deleteImageAt, deletePostImages, readImageAt, storeImage } from './image.service.js';
 import { notifyMentions, withdrawNotifications } from './notification.service.js';
 import { getUserVotesMap } from './vote.service.js';
 
@@ -157,22 +159,35 @@ export async function createPost({
   type = 'text',
   content = '',
   linkUrl = '',
-  imageUrl = '',
+  image = null,
 }) {
   const community = await Community.findOne({ nameLower: communityName.toLowerCase() });
   if (!community) {
     throw ApiError.notFound(`Community r/${communityName} not found`);
   }
 
-  const post = await Post.create({
-    title,
-    type,
-    content,
-    linkUrl: type === 'link' ? linkUrl : '',
-    imageUrl: type === 'image' ? imageUrl : '',
-    author: authorId,
-    community: community._id,
-  });
+  const postId = new mongoose.Types.ObjectId();
+  const imageUrl =
+    type === 'image' && image
+      ? await storeImage({ owner: authorId, post: postId, data: image.data })
+      : '';
+
+  let post;
+  try {
+    post = await Post.create({
+      _id: postId,
+      title,
+      type,
+      content,
+      linkUrl: type === 'link' ? linkUrl : '',
+      imageUrl,
+      author: authorId,
+      community: community._id,
+    });
+  } catch (err) {
+    await deleteImageAt(imageUrl, authorId);
+    throw err;
+  }
 
   await Community.updateOne({ _id: community._id }, { $inc: { postCount: 1 } });
   await notifyMentions({ text: content, authorId, postId: post._id });
@@ -232,16 +247,19 @@ export async function updatePost({ postId, userId, updates = {} }) {
     }
   }
 
-  if (updates.imageUrl !== undefined) {
+  const previousImageUrl = post.imageUrl;
+  if (updates.image !== undefined) {
     if (post.type !== 'image') {
-      throw ApiError.badRequest('imageUrl can only be updated on image posts', [
-        { field: 'imageUrl', message: 'Post type is not image' },
+      throw ApiError.badRequest('The photo can only be updated on image posts', [
+        { field: 'image', message: 'Post type is not image' },
       ]);
     }
-    if (updates.imageUrl !== post.imageUrl) {
-      post.imageUrl = updates.imageUrl;
-      bodyChanged = true;
-    }
+    post.imageUrl = await storeImage({
+      owner: userId,
+      post: post._id,
+      data: updates.image.data,
+    });
+    bodyChanged = true;
   }
 
   post.editedAt = new Date();
@@ -249,7 +267,13 @@ export async function updatePost({ postId, userId, updates = {} }) {
     post.aiSummary = null;
   }
 
-  await post.save();
+  try {
+    await post.save();
+  } catch (err) {
+    if (post.imageUrl !== previousImageUrl) await deleteImageAt(post.imageUrl, userId);
+    throw err;
+  }
+  if (post.imageUrl !== previousImageUrl) await deleteImageAt(previousImageUrl, userId);
   await notifyMentions({
     text: post.content,
     previous: previousContent,
@@ -282,6 +306,7 @@ export async function deletePost({ postId, userId }) {
   ).select('community isRemoved');
 
   if (previous) {
+    await deletePostImages(post._id);
     await withdrawNotifications({ postId: post._id });
     if (!previous.isRemoved) {
       await Community.updateOne(
@@ -402,12 +427,15 @@ export async function summarizePost({ postId }) {
     throw ApiError.badRequest('Post has no image or body content to summarize');
   }
 
+  const imageData = await readImageAt(trimmedImageUrl);
+
   const generated = await generatePostSummary({
     title: trimmedTitle,
     type: post.type,
     content: trimmedContent,
     linkUrl: trimmedLinkUrl,
-    imageUrl: trimmedImageUrl,
+    imageUrl: imageData ? '' : trimmedImageUrl,
+    imageData,
     communityName: post.community?.name || '',
   });
 

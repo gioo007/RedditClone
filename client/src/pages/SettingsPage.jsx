@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api/index.js';
-import HexAvatar from '../components/HexAvatar.jsx';
 import {
   BellIcon,
   LogOutIcon,
@@ -11,6 +10,7 @@ import {
   SunIcon,
   UserIcon,
 } from '../components/Icons.jsx';
+import ProfilePhotosEditor from '../components/ProfilePhotosEditor.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
@@ -89,8 +89,6 @@ export default function SettingsPage() {
   // Profile form
   const [displayName, setDisplayName] = useState(activeUser?.displayName || '');
   const [bio, setBio] = useState(activeUser?.bio || '');
-  const [avatarUrl, setAvatarUrl] = useState(activeUser?.avatarUrl || '');
-  const [bannerUrl, setBannerUrl] = useState(activeUser?.bannerUrl || '');
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Change password (6-digit email verification code flow)
@@ -195,9 +193,7 @@ export default function SettingsPage() {
   useEffect(() => {
     setDisplayName(activeUser?.displayName || '');
     setBio(activeUser?.bio || '');
-    setAvatarUrl(activeUser?.avatarUrl || '');
-    setBannerUrl(activeUser?.bannerUrl || '');
-  }, [activeUser?.displayName, activeUser?.bio, activeUser?.avatarUrl, activeUser?.bannerUrl]);
+  }, [activeUser?.displayName, activeUser?.bio]);
 
   function selectTab(tabId) {
     setHasPickedTab(true);
@@ -212,8 +208,6 @@ export default function SettingsPage() {
       await updateCurrentProfile({
         displayName: displayName.trim(),
         bio: bio.trim(),
-        avatarUrl: avatarUrl.trim(),
-        bannerUrl: bannerUrl.trim(),
       });
     } catch (err) {
       pushToast(err.message || 'Could not save profile changes', 'danger');
@@ -271,18 +265,11 @@ export default function SettingsPage() {
                 className="space-y-5 rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6"
               >
                 <div className="flex items-center justify-between gap-4 border-b border-hive-border pb-4">
-                  <div className="flex items-center gap-3.5">
-                    <HexAvatar
-                      name={displayName || activeUser.username}
-                      src={avatarUrl}
-                      size="lg"
-                    />
-                    <div>
-                      <h2 className="text-base font-extrabold text-hive-ink">Public Profile</h2>
-                      <p className="text-xs text-hive-muted">
-                        Shown across hives, posts, and comments for u/{activeUser.username}.
-                      </p>
-                    </div>
+                  <div>
+                    <h2 className="text-base font-extrabold text-hive-ink">Public Profile</h2>
+                    <p className="text-xs text-hive-muted">
+                      Shown across hives, posts, and comments for u/{activeUser.username}.
+                    </p>
                   </div>
                   <Link
                     to={`/u/${activeUser.username}`}
@@ -291,6 +278,8 @@ export default function SettingsPage() {
                     View Profile
                   </Link>
                 </div>
+
+                <ProfilePhotosEditor user={activeUser} />
 
                 <div>
                   <label htmlFor="pref-display-name" className="text-sm font-bold text-hive-ink">
@@ -323,35 +312,6 @@ export default function SettingsPage() {
                     placeholder="Tell fellow hive members what you build, collect, or care about…"
                     className="mt-1.5 w-full rounded-xl border border-hive-border bg-hive-elevated p-3.5 text-sm leading-relaxed text-hive-ink focus:border-hive-honey focus:outline-none"
                   />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="pref-avatar" className="text-sm font-bold text-hive-ink">
-                      Avatar Image URL
-                    </label>
-                    <input
-                      id="pref-avatar"
-                      type="url"
-                      value={avatarUrl}
-                      onChange={(e) => setAvatarUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="mt-1.5 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="pref-banner" className="text-sm font-bold text-hive-ink">
-                      Banner Image URL
-                    </label>
-                    <input
-                      id="pref-banner"
-                      type="url"
-                      value={bannerUrl}
-                      onChange={(e) => setBannerUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="mt-1.5 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
-                    />
-                  </div>
                 </div>
 
                 <div className="flex justify-end border-t border-hive-border pt-4">

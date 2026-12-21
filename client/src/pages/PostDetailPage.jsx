@@ -23,6 +23,7 @@ import { useHive } from '../context/HiveContext.jsx';
 import { buildCommentTree, countDescendants } from '../utils/commentTree.js';
 import { extractDomain, formatCompact, formatTimeAgo } from '../utils/formatters.js';
 import { isUserCommunityModerator } from '../utils/hiveHelpers.js';
+import { resolveImageUrl } from '../utils/imageUpload.js';
 import { createVoteQueueManager } from '../utils/voteQueue.js';
 
 const MAX_COMMENT_DEPTH = 10;
@@ -886,7 +887,7 @@ export default function PostDetailPage() {
         {isActivePost && post.type === 'image' && post.imageUrl && (
           <div className="mt-4 overflow-hidden rounded-xl border border-hive-border">
             <img
-              src={post.imageUrl}
+              src={resolveImageUrl(post.imageUrl)}
               alt={post.title}
               className="max-h-[540px] w-full bg-hive-recessed/40 object-contain"
             />

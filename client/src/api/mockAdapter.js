@@ -31,6 +31,20 @@ function nextMockId(prefix = '65f1a2b3c4d5e6f7a8b9') {
   return `${prefix}${String(idCounter).padStart(4, '0')}`;
 }
 
+function mockImageUrl(data) {
+  return `data:image/jpeg;base64,${data}`;
+}
+
+function syncCurrentAuthor() {
+  currentUser.updatedAt = new Date().toISOString();
+  [...postsState, ...commentsState].forEach((item) => {
+    if (item.author._id === currentUser._id) {
+      item.author.displayName = currentUser.displayName;
+      item.author.avatarUrl = currentUser.avatarUrl;
+    }
+  });
+}
+
 function paginateItems(items, urlObj) {
   const limit = Math.min(50, Math.max(1, Number(urlObj.searchParams.get('limit')) || 20));
   const cursor = urlObj.searchParams.get('cursor');
@@ -299,8 +313,6 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
   if (normalizedMethod === 'PATCH' && pathname === '/users/me') {
     if (body?.displayName !== undefined) currentUser.displayName = String(body.displayName).trim();
     if (body?.bio !== undefined) currentUser.bio = String(body.bio).trim();
-    if (body?.avatarUrl !== undefined) currentUser.avatarUrl = String(body.avatarUrl).trim();
-    if (body?.bannerUrl !== undefined) currentUser.bannerUrl = String(body.bannerUrl).trim();
     if (body?.notificationPrefs) {
       currentUser.notificationPrefs = {
         replies: true,
@@ -310,20 +322,17 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
         ...body.notificationPrefs,
       };
     }
-    currentUser.updatedAt = new Date().toISOString();
+    syncCurrentAuthor();
+    return { success: true, data: currentUser };
+  }
 
-    postsState.forEach((post) => {
-      if (post.author._id === currentUser._id) {
-        post.author.displayName = currentUser.displayName;
-        post.author.avatarUrl = currentUser.avatarUrl;
-      }
-    });
-    commentsState.forEach((comment) => {
-      if (comment.author._id === currentUser._id) {
-        comment.author.displayName = currentUser.displayName;
-        comment.author.avatarUrl = currentUser.avatarUrl;
-      }
-    });
+  const photoMatch = pathname.match(/^\/users\/me\/(avatar|banner)$/);
+  if (photoMatch && ['PUT', 'DELETE'].includes(normalizedMethod)) {
+    if (normalizedMethod === 'PUT' && !body?.data) {
+      mockError('Choose a photo first', 400, 'VALIDATION_ERROR');
+    }
+    currentUser[`${photoMatch[1]}Url`] = normalizedMethod === 'PUT' ? mockImageUrl(body.data) : '';
+    syncCurrentAuthor();
     return { success: true, data: currentUser };
   }
 
@@ -526,6 +535,9 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     if (!community) mockNotFound(`Hive h/${communityPostsMatch[1]} not found`);
     const title = String(body?.title || '').trim();
     if (!title) mockError('Post title is required.', 400, 'VALIDATION_ERROR');
+    if (body?.type === 'image' && !body.image?.data) {
+      mockError('A photo is required when post type is image', 400, 'VALIDATION_ERROR');
+    }
     const now = new Date().toISOString();
     const newPost = {
       _id: nextMockId(),
@@ -533,7 +545,7 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
       type: body?.type || 'text',
       content: String(body?.content || '').trim(),
       linkUrl: String(body?.linkUrl || '').trim(),
-      imageUrl: String(body?.imageUrl || '').trim(),
+      imageUrl: body?.type === 'image' ? mockImageUrl(body.image.data) : '',
       author: {
         _id: currentUser._id,
         username: currentUser.username,
@@ -637,17 +649,12 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
         bodyChanged = true;
       }
     }
-    if (body?.imageUrl !== undefined) {
+    if (body?.image !== undefined) {
       if (post.type !== 'image') {
-        mockError('imageUrl can only be updated on image posts', 400, 'VALIDATION_ERROR');
+        mockError('The photo can only be updated on image posts', 400, 'VALIDATION_ERROR');
       }
-      if (!isValidHttpUrl(body.imageUrl)) {
-        mockError('imageUrl must be a valid http(s) URL', 400, 'VALIDATION_ERROR');
-      }
-      if (body.imageUrl !== post.imageUrl) {
-        post.imageUrl = body.imageUrl;
-        bodyChanged = true;
-      }
+      post.imageUrl = mockImageUrl(body.image.data);
+      bodyChanged = true;
     }
 
     const now = new Date().toISOString();

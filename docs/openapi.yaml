@@ -163,6 +163,15 @@ components:
               items:
                 $ref: '#/components/schemas/ErrorDetail'
 
+    UploadedImage:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: string
+          format: byte
+          description: Base64 JPG, PNG or WebP, at most 500 KB once decoded
+
     UserSummary:
       type: object
       required: [_id, username]
@@ -1065,10 +1074,6 @@ paths:
                 bio:
                   type: string
                   maxLength: 500
-                avatarUrl:
-                  type: string
-                bannerUrl:
-                  type: string
                 notificationPrefs:
                   type: object
                   properties:
@@ -1096,6 +1101,132 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+
+  /users/me/avatar:
+    put:
+      tags: [Users]
+      summary: Upload or replace the authenticated user's profile photo
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadedImage'
+      responses:
+        '200':
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/UserProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [Users]
+      summary: Remove the authenticated user's profile photo
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/me/banner:
+    put:
+      tags: [Users]
+      summary: Upload or replace the authenticated user's profile background
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadedImage'
+      responses:
+        '200':
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/UserProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [Users]
+      summary: Remove the authenticated user's profile background
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /images/{id}:
+    get:
+      tags: [Images]
+      summary: Open an uploaded profile or post photo
+      description: Photos of deleted or removed posts answer 404.
+      parameters:
+        - $ref: '#/components/parameters/ObjectIdPathParam'
+      responses:
+        '200':
+          description: The photo
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /users/me/saved:
     get:
@@ -1580,9 +1711,9 @@ paths:
                   type: string
                   format: uri
                   description: Required when `type` is `link`
-                imageUrl:
-                  type: string
-                  format: uri
+                image:
+                  allOf:
+                    - $ref: '#/components/schemas/UploadedImage'
                   description: Required when `type` is `image`
       responses:
         '201':
@@ -1704,9 +1835,8 @@ paths:
                 linkUrl:
                   type: string
                   format: uri
-                imageUrl:
-                  type: string
-                  format: uri
+                image:
+                  $ref: '#/components/schemas/UploadedImage'
       responses:
         '200':
           description: Updated post

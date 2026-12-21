@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useHive } from '../context/HiveContext.jsx';
+import { useImageDrop } from '../hooks/useImageDrop.js';
+import { useImagePaste } from '../hooks/useImagePaste.js';
+import { useImagePicker } from '../hooks/useImagePicker.js';
 import { CloseIcon, EditIcon } from './Icons.jsx';
+import ImageDropOverlay from './ImageDropOverlay.jsx';
+import ImageField from './ImageField.jsx';
 import { MarkdownHint } from './Markdown.jsx';
 
 function isValidHttpUrl(value) {
@@ -16,9 +21,13 @@ export default function EditPostModal({ post, onClose, onSaved }) {
   const { updatePost } = useHive();
   const [content, setContent] = useState(post.content || '');
   const [linkUrl, setLinkUrl] = useState(post.linkUrl || '');
-  const [imageUrl, setImageUrl] = useState(post.imageUrl || '');
+  const [picture, setPicture] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const { pick, preparing, error: imageError } = useImagePicker({ onReady: setPicture });
+  const imageInput = { enabled: post.type === 'image' && !saving, insideDialog: true };
+  useImagePaste(pick, imageInput);
+  const dragging = useImageDrop(pick, imageInput);
 
   useEffect(() => {
     function handleKeyDown(event) {
@@ -45,13 +54,8 @@ export default function EditPostModal({ post, onClose, onSaved }) {
       payload.linkUrl = trimmedLink;
     }
 
-    if (post.type === 'image') {
-      const trimmedImage = imageUrl.trim();
-      if (!trimmedImage || !isValidHttpUrl(trimmedImage)) {
-        setError('Enter a valid http:// or https:// image URL.');
-        return;
-      }
-      payload.imageUrl = trimmedImage;
+    if (picture) {
+      payload.image = { data: picture.data };
     }
 
     setSaving(true);
@@ -81,6 +85,7 @@ export default function EditPostModal({ post, onClose, onSaved }) {
         if (event.target === event.currentTarget && !saving) onClose();
       }}
     >
+      <ImageDropOverlay show={dragging} />
       <form
         onSubmit={handleSubmit}
         className="max-h-[90dvh] w-full max-w-xl space-y-4 overflow-y-auto overscroll-contain rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hivePop sm:p-6"
@@ -133,29 +138,15 @@ export default function EditPostModal({ post, onClose, onSaved }) {
         )}
 
         {post.type === 'image' && (
-          <div>
-            <label htmlFor="edit-post-image" className="text-xs font-bold text-hive-ink">
-              Image URL
-            </label>
-            <input
-              id="edit-post-image"
-              type="url"
-              required
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="https://images.unsplash.com/..."
-              className="mt-1 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
-            />
-            {imageUrl.trim() && isValidHttpUrl(imageUrl.trim()) && (
-              <div className="mt-2.5 overflow-hidden rounded-xl border border-hive-border bg-hive-recessed/40">
-                <img
-                  src={imageUrl.trim()}
-                  alt="Updated preview"
-                  className="max-h-48 w-full object-contain"
-                />
-              </div>
-            )}
-          </div>
+          <ImageField
+            picture={picture}
+            currentUrl={post.imageUrl}
+            preparing={preparing}
+            error={imageError}
+            disabled={saving}
+            onFile={pick}
+            onClear={() => setPicture(null)}
+          />
         )}
 
         <div>
@@ -205,7 +196,7 @@ export default function EditPostModal({ post, onClose, onSaved }) {
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || preparing}
             className="rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover disabled:opacity-50 dark:text-[#1F170E]"
           >
             {saving ? 'Saving…' : 'Save Changes'}

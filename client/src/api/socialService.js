@@ -32,6 +32,8 @@ export const socialService = {
   getUserPosts: (username, params) => api.users.listPosts(username, params),
   getUserComments: (username, params) => api.users.listComments(username, params),
   updateMe: (payload) => api.users.updateMe(payload),
+  setProfilePhoto: (kind, data) => api.users.setPhoto(kind, data),
+  removeProfilePhoto: (kind) => api.users.removePhoto(kind),
   search: (paramsOrQuery, options = {}) =>
     api.search.query(
       typeof paramsOrQuery === 'string' ? { q: paramsOrQuery } : { ...(paramsOrQuery || {}) },
