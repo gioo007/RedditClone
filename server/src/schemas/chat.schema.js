@@ -1,4 +1,5 @@
 import { MAX_GROUP_NAME_LENGTH, MAX_GROUP_SIZE } from '../models/Conversation.js';
+import { ALLOWED_REACTIONS } from '../models/Message.js';
 import { MAX_CHAT_IMAGE_BYTES } from '../utils/chatImage.js';
 import { cursorPaginationQuerySchema, objectIdSchema, z } from './middleware/validate.js';
 
@@ -72,6 +73,7 @@ export const sendMessageBodySchema = z
   .object({
     body: z.string().trim().max(2000, 'Message cannot exceed 2000 characters').default(''),
     image: messageImage.optional(),
+    replyTo: objectIdSchema.optional(),
     clientId,
   })
   .refine((message) => message.body.length > 0 || message.image, {
@@ -81,6 +83,10 @@ export const sendMessageBodySchema = z
 
 export const editMessageBodySchema = z.object({
   body: messageBody,
+});
+
+export const reactMessageBodySchema = z.object({
+  emoji: z.enum(ALLOWED_REACTIONS).nullable(),
 });
 
 export const listConversationsQuerySchema = cursorPaginationQuerySchema.extend({

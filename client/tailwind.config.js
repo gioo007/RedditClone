@@ -2,6 +2,9 @@
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   darkMode: 'class',
+  future: {
+    hoverOnlyWhenSupported: true,
+  },
   theme: {
     extend: {
       fontFamily: {
@@ -30,6 +33,8 @@ export default {
         hive: {
           honey: 'var(--hive-honey)',
           honeyHover: 'var(--hive-honey-hover)',
+          downvote: 'var(--hive-downvote)',
+          downvoteSoft: 'var(--hive-downvote-soft)',
           gold: 'var(--hive-gold)',
           amber: 'var(--hive-amber)',
           nectar: 'var(--hive-nectar)',

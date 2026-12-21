@@ -570,3 +570,46 @@ describe('Chat sockets: live seen ticks', () => {
     await none;
   });
 });
+
+describe('Chat sockets: replies and reactions', () => {
+  it('delivers populated replyTo on chat:message and broadcasts reactions via chat:message-updated', async () => {
+    const alice = await makeUser('alice');
+    const bob = await makeUser('bob');
+    const id = await acceptedChat(alice, bob);
+    const aliceSocket = await connected(alice);
+    const bobSocket = await connected(bob);
+
+    const first = (
+      await api('POST', `/chat/conversations/${id}/messages`, alice, {
+        body: 'Parent text',
+        clientId: cid(),
+      })
+    ).body.data.message;
+
+    const aliceReplyEvent = waitFor(aliceSocket, 'chat:message');
+    const bobReplyEvent = waitFor(bobSocket, 'chat:message');
+    const replyRes = await api('POST', `/chat/conversations/${id}/messages`, bob, {
+      body: 'Child reply',
+      replyTo: first._id,
+      clientId: cid(),
+    });
+    assert.equal(replyRes.status, 201);
+
+    const [aMsg, bMsg] = await Promise.all([aliceReplyEvent, bobReplyEvent]);
+    assert.equal(aMsg.message.replyTo._id, first._id);
+    assert.equal(aMsg.message.replyTo.body, 'Parent text');
+    assert.equal(bMsg.message.replyTo._id, first._id);
+
+    const aliceReactEvent = waitFor(aliceSocket, 'chat:message-updated');
+    const bobReactEvent = waitFor(bobSocket, 'chat:message-updated');
+    await api('PUT', `/chat/conversations/${id}/messages/${first._id}/reaction`, bob, {
+      emoji: '🔥',
+    });
+
+    const [aUpdated, bUpdated] = await Promise.all([aliceReactEvent, bobReactEvent]);
+    assert.deepEqual(aUpdated.message.reactions, [{ user: bob._id, emoji: '🔥' }]);
+    assert.deepEqual(bUpdated.message.reactions, [{ user: bob._id, emoji: '🔥' }]);
+    assert.ok(aUpdated.message.receipt);
+    assert.equal('receipt' in bUpdated.message, false);
+  });
+});

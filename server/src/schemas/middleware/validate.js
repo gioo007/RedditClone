@@ -20,6 +20,11 @@ export const postSortQuerySchema = cursorPaginationQuerySchema.extend({
   sort: z.enum(['new', 'top']).default('new'),
 });
 
+export const feedSortQuerySchema = cursorPaginationQuerySchema.extend({
+  sort: z.enum(['best', 'popular', 'new', 'top']).default('new'),
+  seed: z.string().trim().min(1).max(64).optional(),
+});
+
 export const voteBodySchema = z.object({
   value: z
     .number({ invalid_type_error: 'Vote value must be a number' })

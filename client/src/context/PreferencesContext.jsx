@@ -2,12 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 const STORAGE_KEY = 'hivepost_preferences_v1';
 
-const VALID_SORTS = new Set(['new', 'top']);
+const VALID_SORTS = new Set(['best', 'new', 'top']);
 
 const DEFAULT_PREFS = {
   theme: 'light', // 'light' | 'dark'
   density: 'comfortable', // 'comfortable' | 'compact'
-  defaultSort: 'new', // 'new' | 'top'
+  defaultSort: 'best', // 'best' | 'new' | 'top'
+  defaultSortCustomized: false,
   showAiSummaries: true,
   sounds: { notifications: true, chat: true },
   privacy: {
@@ -23,13 +24,14 @@ function readInitialPrefs() {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_PREFS;
     const parsed = JSON.parse(raw);
-    const normalizedSort = VALID_SORTS.has(parsed.defaultSort)
-      ? parsed.defaultSort
-      : DEFAULT_PREFS.defaultSort;
+    const hasExplicitSort = Boolean(parsed.defaultSortCustomized);
+    const rawSort = !hasExplicitSort && parsed.defaultSort === 'new' ? 'best' : parsed.defaultSort;
+    const normalizedSort = VALID_SORTS.has(rawSort) ? rawSort : DEFAULT_PREFS.defaultSort;
     return {
       ...DEFAULT_PREFS,
       ...parsed,
       defaultSort: normalizedSort,
+      defaultSortCustomized: hasExplicitSort,
       sounds: { ...DEFAULT_PREFS.sounds, ...(parsed.sounds || {}) },
       privacy: { ...DEFAULT_PREFS.privacy, ...(parsed.privacy || {}) },
     };
@@ -45,11 +47,16 @@ export function PreferencesProvider({ children }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (prefs.theme === 'dark') {
+    const isDark = prefs.theme === 'dark';
+    if (isDark) {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
+    const themeColor = isDark ? '#1d1812' : '#fffdf8';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+      meta.setAttribute('content', themeColor);
+    });
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
     } catch {
@@ -59,7 +66,13 @@ export function PreferencesProvider({ children }) {
 
   const updatePrefs = useCallback((patch) => {
     setPrefs((prev) => {
-      const next = { ...prev, ...patch };
+      const next = {
+        ...prev,
+        ...patch,
+        ...(patch.defaultSort !== undefined && patch.defaultSortCustomized === undefined
+          ? { defaultSortCustomized: true }
+          : {}),
+      };
       if (!VALID_SORTS.has(next.defaultSort)) {
         next.defaultSort = DEFAULT_PREFS.defaultSort;
       }

@@ -12,7 +12,7 @@ import {
 import { savePost, unsavePost } from '../controllers/savedPost.controller.js';
 import { optionalAuth, requireAuth, requireModerator } from '../schemas/middleware/auth.js';
 import { aiSummaryRateLimiter } from '../schemas/middleware/rateLimit.js';
-import { postSortQuerySchema, validate } from '../schemas/middleware/validate.js';
+import { feedSortQuerySchema, validate } from '../schemas/middleware/validate.js';
 import {
   communityNameParamSchema,
   createPostBodySchema,
@@ -23,7 +23,7 @@ import {
 
 const router = Router();
 
-router.get('/', optionalAuth, validate({ query: postSortQuerySchema }), getGlobalPostsHandler);
+router.get('/', optionalAuth, validate({ query: feedSortQuerySchema }), getGlobalPostsHandler);
 
 router.get('/:id', optionalAuth, validate({ params: postIdParamSchema }), getPostByIdHandler);
 

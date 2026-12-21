@@ -57,6 +57,9 @@ function sortPosts(items, sortParam) {
       (a, b) =>
         b.score - a.score || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
+  } else if (sortParam === 'popular' || sortParam === 'best') {
+    const scoreOf = (p) => (p.score || 0) * 2 + (p.commentCount || 0) * 3;
+    list.sort((a, b) => scoreOf(b) - scoreOf(a));
   } else {
     list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
@@ -643,7 +646,7 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     if (!post) mockNotFound('Post not found');
     const cached = Boolean(post.aiSummary?.text);
     if (!cached) {
-      const snippet = (post.content || post.linkUrl || post.title).slice(0, 150);
+      const snippet = (post.content || post.linkUrl || post.imageUrl || post.title).slice(0, 150);
       post.aiSummary = {
         text: `Key takeaway from "${post.title}": ${snippet}${snippet.length >= 150 ? '…' : ''}`,
         generatedAt: new Date().toISOString(),

@@ -4,6 +4,7 @@ import { socialService } from '../api/socialService.js';
 import HexAvatar from '../components/HexAvatar.jsx';
 import { AlertCircleIcon, SearchIcon } from '../components/Icons.jsx';
 import PostCard from '../components/PostCard.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { formatCompact } from '../utils/formatters.js';
 import { applyPostMutationToList } from '../utils/hiveHelpers.js';
@@ -16,6 +17,7 @@ export default function SearchPage() {
   const rawType = searchParams.get('type') || 'all';
   const tab = VALID_TABS.has(rawType) ? rawType : 'all';
 
+  const { isLoading: authLoading, isAuthenticated } = useAuth();
   const { toggleJoinCommunity, communities: storeCommunities, subscribePostEvents } = useHive();
 
   const [inputValue, setInputValue] = useState(initialQuery);
@@ -89,10 +91,11 @@ export default function SearchPage() {
 
   useEffect(() => {
     setInputValue(initialQuery);
+    if (authLoading) return undefined;
     const controller = new AbortController();
     runSearch({ signal: controller.signal });
     return () => controller.abort();
-  }, [initialQuery, runSearch]);
+  }, [initialQuery, runSearch, authLoading, isAuthenticated]);
 
   useEffect(() => {
     return subscribePostEvents((event) => {

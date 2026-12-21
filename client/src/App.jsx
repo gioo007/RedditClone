@@ -9,6 +9,7 @@ import AuthPage from './pages/AuthPage.jsx';
 import ChatPage from './pages/ChatPage.jsx';
 import CommunityPage from './pages/CommunityPage.jsx';
 import ExplorePage from './pages/ExplorePage.jsx';
+import ForgotPasswordPage from './pages/ForgotPasswordPage.jsx';
 import HomePage from './pages/HomePage.jsx';
 import PostDetailPage from './pages/PostDetailPage.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
@@ -18,7 +19,8 @@ import SubmitPage from './pages/SubmitPage.jsx';
 
 function AppRoutes() {
   const { pathname } = useLocation();
-  const isAuthPage = pathname === '/login' || pathname === '/signup';
+  const isAuthPage =
+    pathname === '/login' || pathname === '/signup' || pathname === '/forgot-password';
 
   if (isAuthPage) {
     return (
@@ -26,6 +28,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="signup" />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         </Routes>
       </div>
     );

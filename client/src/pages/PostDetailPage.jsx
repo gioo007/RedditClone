@@ -18,12 +18,15 @@ import {
   UpvoteIcon,
 } from '../components/Icons.jsx';
 import ModRemoveModal from '../components/ModRemoveModal.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { buildCommentTree, countDescendants } from '../utils/commentTree.js';
 import { extractDomain, formatCompact, formatTimeAgo } from '../utils/formatters.js';
 import { isUserCommunityModerator } from '../utils/hiveHelpers.js';
+import { createVoteQueueManager } from '../utils/voteQueue.js';
 
 const MAX_COMMENT_DEPTH = 10;
+const MAX_MOBILE_VISUAL_INDENT = 4;
 const MAX_VISUAL_INDENT = 6;
 
 function CommentNode({
@@ -102,11 +105,13 @@ function CommentNode({
   }
 
   const indentClass =
-    comment.depth > 0 && comment.depth <= MAX_VISUAL_INDENT
-      ? 'mt-3 border-l-2 border-hive-border pl-3.5 sm:pl-4'
-      : comment.depth > MAX_VISUAL_INDENT
-        ? 'mt-3 border-l-2 border-hive-border pl-2'
-        : 'mt-4';
+    comment.depth > 0 && comment.depth <= MAX_MOBILE_VISUAL_INDENT
+      ? 'mt-3 border-l-2 border-hive-border pl-2.5 sm:pl-4'
+      : comment.depth > MAX_MOBILE_VISUAL_INDENT && comment.depth <= MAX_VISUAL_INDENT
+        ? 'mt-3 border-l-2 border-hive-border pl-1 sm:pl-4'
+        : comment.depth > MAX_VISUAL_INDENT
+          ? 'mt-3 border-l-2 border-hive-border pl-1 sm:pl-2'
+          : 'mt-4';
 
   return (
     <div id={`comment-${comment._id}`} className={`rounded-lg ${indentClass}`}>
@@ -220,6 +225,7 @@ function CommentNode({
                       type="button"
                       onClick={() => onVote(comment._id, 1)}
                       aria-label="Upvote comment"
+                      aria-pressed={comment.userVote === 1}
                       className={`rounded p-1 transition ${
                         comment.userVote === 1
                           ? 'text-hive-honey'
@@ -228,15 +234,26 @@ function CommentNode({
                     >
                       <UpvoteIcon className="h-3.5 w-3.5" filled={comment.userVote === 1} />
                     </button>
-                    <span className="tabular-nums px-1 text-hive-ink">{comment.score}</span>
+                    <span
+                      className={`tabular-nums px-1 ${
+                        comment.userVote === 1
+                          ? 'text-hive-honey'
+                          : comment.userVote === -1
+                            ? 'text-hive-downvote'
+                            : 'text-hive-ink'
+                      }`}
+                    >
+                      {comment.score}
+                    </span>
                     <button
                       type="button"
                       onClick={() => onVote(comment._id, -1)}
                       aria-label="Downvote comment"
+                      aria-pressed={comment.userVote === -1}
                       className={`rounded p-1 transition ${
                         comment.userVote === -1
-                          ? 'text-hive-ink'
-                          : 'text-hive-muted hover:text-hive-ink'
+                          ? 'text-hive-downvote'
+                          : 'text-hive-muted hover:text-hive-downvote'
                       }`}
                     >
                       <DownvoteIcon className="h-3.5 w-3.5" filled={comment.userVote === -1} />
@@ -340,6 +357,7 @@ function CommentNode({
 export default function PostDetailPage() {
   const { postId } = useParams();
   const navigate = useNavigate();
+  const { isLoading: authLoading, setUser } = useAuth();
   const {
     communities,
     votePost,
@@ -408,14 +426,16 @@ export default function PostDetailPage() {
   }, [postId]);
 
   useEffect(() => {
+    if (authLoading) return;
     loadThread();
-  }, [loadThread]);
+  }, [loadThread, authLoading, isAuthenticated]);
 
   useEffect(() => {
+    if (authLoading) return undefined;
     const controller = new AbortController();
     loadComments(controller.signal);
     return () => controller.abort();
-  }, [loadComments]);
+  }, [loadComments, authLoading, isAuthenticated]);
 
   const { hash, key: locationKey } = useLocation();
   const jumpedRef = useRef(null);
@@ -537,32 +557,92 @@ export default function PostDetailPage() {
     }
   }
 
+  const activeUserIdRef = useRef(activeUser?._id || null);
+  activeUserIdRef.current = activeUser?._id || null;
+
+  const commentVoteQueueRef = useRef(null);
+  if (!commentVoteQueueRef.current) {
+    commentVoteQueueRef.current = createVoteQueueManager({
+      sendVote: async (commentId, value) => {
+        const res = await socialService.voteComment(commentId, value);
+        return res.data;
+      },
+      onOptimistic: ({ targetId, userVote, score }) => {
+        setComments((prev) =>
+          prev.map((c) =>
+            c._id === targetId
+              ? { ...c, userVote, ...(typeof score === 'number' ? { score } : {}) }
+              : c
+          )
+        );
+      },
+      onConfirmed: ({ targetId, data, voteDelta, optimisticVote, optimisticScore, meta }) => {
+        setComments((prev) =>
+          prev.map((c) =>
+            c._id === targetId
+              ? {
+                  ...c,
+                  score: optimisticScore,
+                  upvoteCount: data?.upvoteCount ?? c.upvoteCount,
+                  downvoteCount: data?.downvoteCount ?? c.downvoteCount,
+                  userVote: optimisticVote,
+                }
+              : c
+          )
+        );
+        if (
+          voteDelta !== 0 &&
+          meta?.authorId &&
+          activeUserIdRef.current &&
+          String(meta.authorId) === String(activeUserIdRef.current)
+        ) {
+          setUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  karma: {
+                    post: prev.karma?.post || 0,
+                    comment: (prev.karma?.comment || 0) + voteDelta,
+                  },
+                }
+              : prev
+          );
+        }
+      },
+      onError: ({ targetId, err, confirmedVote, confirmedScore }) => {
+        setComments((prev) =>
+          prev.map((c) =>
+            c._id === targetId
+              ? {
+                  ...c,
+                  userVote: confirmedVote,
+                  ...(typeof confirmedScore === 'number' ? { score: confirmedScore } : {}),
+                }
+              : c
+          )
+        );
+        pushToast(err?.message || 'Could not vote on comment', 'danger');
+      },
+    });
+  }
+
+  useEffect(() => {
+    commentVoteQueueRef.current?.reset();
+  }, [postId, isAuthenticated]);
+
   async function handleCommentVote(commentId, requestedValue) {
     if (!isAuthenticated) {
       pushToast('Sign in to vote on comments', 'danger');
       return;
     }
     const existing = comments.find((c) => c._id === commentId);
-    const nextValue = existing && existing.userVote === requestedValue ? 0 : requestedValue;
-    try {
-      const res = await socialService.voteComment(commentId, nextValue);
-      const updated = res.data;
-      setComments((prev) =>
-        prev.map((c) =>
-          c._id === commentId
-            ? {
-                ...c,
-                score: updated.score,
-                upvoteCount: updated.upvoteCount,
-                downvoteCount: updated.downvoteCount,
-                userVote: updated.userVote,
-              }
-            : c
-        )
-      );
-    } catch (err) {
-      pushToast(err.message || 'Could not vote on comment', 'danger');
-    }
+    await commentVoteQueueRef.current.submit({
+      targetId: commentId,
+      requestedValue,
+      currentVote: existing?.userVote || 0,
+      currentScore: existing?.score ?? 0,
+      meta: existing?.author?._id ? { authorId: existing.author._id } : null,
+    });
   }
 
   async function handleCommentDelete(commentId) {
@@ -632,7 +712,7 @@ export default function PostDetailPage() {
     }
   }
 
-  if (loading && !post) {
+  if ((loading || authLoading) && !post) {
     return (
       <main className="mx-auto max-w-4xl">
         <div className="animate-pulse rounded-2xl border border-hive-border bg-hive-surface p-6">
@@ -715,7 +795,7 @@ export default function PostDetailPage() {
       </div>
 
       {/* Main Post Article */}
-      <article className="rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6">
+      <article className="rounded-2xl border border-hive-border bg-hive-surface p-4 shadow-hive sm:p-6">
         <div className="flex flex-wrap items-center gap-2 text-xs text-hive-muted">
           <Link
             to={`/h/${post.community?.name || ''}`}
@@ -810,8 +890,11 @@ export default function PostDetailPage() {
           <div className="inline-flex items-center gap-1 rounded-full border border-hive-border bg-hive-recessed/70 p-1">
             <button
               type="button"
-              onClick={() => votePost(post._id, 1, post.userVote || 0)}
+              onClick={() =>
+                votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)
+              }
               aria-label="Upvote post"
+              aria-pressed={post.userVote === 1}
               className={`rounded-full p-1.5 transition ${
                 post.userVote === 1
                   ? 'bg-hive-nectar text-hive-honey'
@@ -820,15 +903,28 @@ export default function PostDetailPage() {
             >
               <UpvoteIcon className="h-4 w-4" filled={post.userVote === 1} />
             </button>
-            <span className="tabular-nums px-1.5 text-hive-ink">{formatCompact(post.score)}</span>
+            <span
+              className={`tabular-nums px-1.5 ${
+                post.userVote === 1
+                  ? 'text-hive-honey'
+                  : post.userVote === -1
+                    ? 'text-hive-downvote'
+                    : 'text-hive-ink'
+              }`}
+            >
+              {formatCompact(post.score)}
+            </span>
             <button
               type="button"
-              onClick={() => votePost(post._id, -1, post.userVote || 0)}
+              onClick={() =>
+                votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id)
+              }
               aria-label="Downvote post"
+              aria-pressed={post.userVote === -1}
               className={`rounded-full p-1.5 transition ${
                 post.userVote === -1
-                  ? 'bg-hive-surface text-hive-ink'
-                  : 'text-hive-muted hover:text-hive-ink'
+                  ? 'bg-hive-downvoteSoft text-hive-downvote'
+                  : 'text-hive-muted hover:text-hive-downvote'
               }`}
             >
               <DownvoteIcon className="h-4 w-4" filled={post.userVote === -1} />

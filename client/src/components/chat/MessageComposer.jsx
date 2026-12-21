@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CHAT_IMAGE_TYPES,
   checkImageFile,
   imageSrc,
   prepareChatImage,
 } from '../../utils/chatImage.js';
+import { CloseIcon } from '../Icons.jsx';
 
 const MAX_MESSAGE_LENGTH = 2000;
 const COUNTER_FROM = 1800;
@@ -16,6 +17,9 @@ export default function MessageComposer({
   placeholder,
   hint,
   allowImages = false,
+  replyingTo = null,
+  replyAuthorLabel = '',
+  onCancelReply,
 }) {
   const [text, setText] = useState('');
   const [picture, setPicture] = useState(null);
@@ -26,6 +30,12 @@ export default function MessageComposer({
   const trimmed = text.trim();
   const tooLong = text.length > MAX_MESSAGE_LENGTH;
   const canSend = !disabled && !preparing && (trimmed.length > 0 || Boolean(picture)) && !tooLong;
+
+  useEffect(() => {
+    if (replyingTo) {
+      textRef.current?.focus();
+    }
+  }, [replyingTo]);
 
   function submit() {
     if (!canSend) return;
@@ -57,6 +67,11 @@ export default function MessageComposer({
   }
 
   function handleKeyDown(event) {
+    if (event.key === 'Escape' && replyingTo) {
+      event.preventDefault();
+      onCancelReply?.();
+      return;
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit();
@@ -64,7 +79,29 @@ export default function MessageComposer({
   }
 
   return (
-    <div className="border-t border-hive-border bg-hive-surface p-3">
+    <div className="border-t border-hive-border bg-hive-surface px-3 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] pt-2.5 sm:p-3">
+      {replyingTo && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-hive-border bg-hive-recessed/70 px-3 py-2 text-xs">
+          <div className="min-w-0 flex-1">
+            <p className="font-bold text-hive-honey">
+              Replying to {replyAuthorLabel || 'message'}
+            </p>
+            <p className="truncate text-hive-secondary">
+              {replyingTo.deleted
+                ? 'Deleted message'
+                : replyingTo.body || (replyingTo.image ? 'Photo' : 'Message')}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCancelReply}
+            aria-label="Cancel reply"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-hive-muted transition hover:bg-hive-border/60 hover:text-hive-ink"
+          >
+            <CloseIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       {hint && <p className="mb-2 text-xs font-semibold text-hive-muted">{hint}</p>}
       {imageError && (
         <p role="alert" className="mb-2 text-xs font-semibold text-red-600">
@@ -113,7 +150,7 @@ export default function MessageComposer({
               onClick={() => fileRef.current?.click()}
               aria-label="Add an image"
               title="Add an image"
-              className="h-10 w-10 shrink-0 rounded-full text-lg hover:bg-hive-recessed disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-10 w-10 shrink-0 rounded-full text-lg transition active:scale-95 hover:bg-hive-recessed disabled:cursor-not-allowed disabled:opacity-50"
             >
               📎
             </button>
@@ -126,6 +163,7 @@ export default function MessageComposer({
           ref={textRef}
           id="chat-composer"
           rows={1}
+          enterKeyHint="send"
           value={text}
           disabled={disabled}
           onChange={(event) => {
@@ -139,7 +177,7 @@ export default function MessageComposer({
         <button
           type="submit"
           disabled={!canSend}
-          className="h-10 shrink-0 rounded-full bg-hive-honey px-4 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#1F170E]"
+          className="h-10 shrink-0 rounded-full bg-hive-honey px-4 text-xs font-bold text-[#FFFDF8] transition active:scale-95 hover:bg-hive-honeyHover disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#1F170E]"
         >
           Send
         </button>

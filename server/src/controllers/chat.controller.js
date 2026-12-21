@@ -10,6 +10,7 @@ import {
   listConversations,
   listMessages,
   markRead,
+  reactToMessage,
   sendMessage,
   startConversation,
 } from '../services/chat.service.js';
@@ -38,12 +39,13 @@ export const startChat = asyncHandler(async (req, res) => {
 });
 
 export const postMessage = asyncHandler(async (req, res) => {
-  const { body, image, clientId } = req.body;
+  const { body, image, replyTo, clientId } = req.body;
   const result = await sendMessage({
     userId: req.user._id,
     conversationId: req.params.id,
     body,
     image,
+    replyTo,
     clientId,
   });
   return ok(res, { message: result.message }, result.created ? 201 : 200);
@@ -78,6 +80,18 @@ export const patchMessage = asyncHandler(async (req, res) =>
       conversationId: req.params.id,
       messageId: req.params.messageId,
       body: req.body.body,
+    })
+  )
+);
+
+export const putReaction = asyncHandler(async (req, res) =>
+  ok(
+    res,
+    await reactToMessage({
+      userId: req.user._id,
+      conversationId: req.params.id,
+      messageId: req.params.messageId,
+      emoji: req.body.emoji,
     })
   )
 );

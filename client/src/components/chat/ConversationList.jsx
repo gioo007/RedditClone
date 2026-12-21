@@ -82,7 +82,7 @@ export default function ConversationList({
         </button>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {loading && (
           <div className="space-y-2 p-3">
             {[0, 1, 2].map((i) => (

@@ -881,3 +881,127 @@ describe('Chat: seen ticks (receipt on your own messages)', () => {
     assert.equal(res.body.data.message.receipt, 'seen');
   });
 });
+
+describe('Chat: replies and reactions', () => {
+  it('sends a reply with compact replyTo snapshot and updates snapshot when parent is deleted', async () => {
+    const alice = await makeUser('alice');
+    const bob = await makeUser('bob');
+    const id = await acceptedChat(alice, bob);
+
+    const parentRes = await api('POST', `/chat/conversations/${id}/messages`, alice, {
+      body: 'Original message',
+      clientId: cid(),
+    });
+    assert.equal(parentRes.status, 201);
+    const parent = parentRes.body.data.message;
+
+    const replyRes = await api('POST', `/chat/conversations/${id}/messages`, bob, {
+      body: 'Replying to you!',
+      replyTo: parent._id,
+      clientId: cid(),
+    });
+    assert.equal(replyRes.status, 201);
+    assert.deepEqual(replyRes.body.data.message.replyTo, {
+      _id: parent._id,
+      sender: alice._id,
+      body: 'Original message',
+      image: false,
+      deleted: false,
+    });
+
+    // Reject replying to a message from another conversation
+    const carol = await makeUser('carol');
+    const otherId = await acceptedChat(alice, carol);
+    const crossRes = await api('POST', `/chat/conversations/${otherId}/messages`, alice, {
+      body: 'Cross-chat reply',
+      replyTo: parent._id,
+      clientId: cid(),
+    });
+    assert.equal(crossRes.status, 404);
+
+    // Deleting parent updates child replyTo snapshot in message history
+    await api('DELETE', `/chat/conversations/${id}/messages/${parent._id}`, alice);
+    const history = (await api('GET', `/chat/conversations/${id}/messages`, bob)).body.data;
+    const child = history.find((m) => m._id === replyRes.body.data.message._id);
+    assert.deepEqual(child.replyTo, {
+      _id: parent._id,
+      sender: alice._id,
+      body: '',
+      image: false,
+      deleted: true,
+    });
+  });
+
+  it('enforces 1 emoji per user per message, supports toggle/replace/null, and clears on delete', async () => {
+    const alice = await makeUser('alice');
+    const bob = await makeUser('bob');
+    const id = await acceptedChat(alice, bob);
+
+    const sent = (
+      await api('POST', `/chat/conversations/${id}/messages`, alice, {
+        body: 'React to me',
+        clientId: cid(),
+      })
+    ).body.data.message;
+
+    // Invalid emoji rejected
+    const bad = await api('PUT', `/chat/conversations/${id}/messages/${sent._id}/reaction`, bob, {
+      emoji: '🦄',
+    });
+    assert.equal(bad.status, 400);
+
+    // Bob adds ❤️
+    const r1 = await api('PUT', `/chat/conversations/${id}/messages/${sent._id}/reaction`, bob, {
+      emoji: '❤️',
+    });
+    assert.equal(r1.status, 200);
+    assert.deepEqual(r1.body.data.message.reactions, [{ user: bob._id, emoji: '❤️' }]);
+
+    // Alice also adds ❤️ (both coexist)
+    const r2 = await api('PUT', `/chat/conversations/${id}/messages/${sent._id}/reaction`, alice, {
+      emoji: '❤️',
+    });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.body.data.message.reactions.length, 2);
+
+    // Bob switches to 🔥 (replaces his ❤️, keeps Alice's ❤️)
+    const r3 = await api('PUT', `/chat/conversations/${id}/messages/${sent._id}/reaction`, bob, {
+      emoji: '🔥',
+    });
+    assert.equal(r3.status, 200);
+    assert.deepEqual(r3.body.data.message.reactions, [
+      { user: bob._id, emoji: '🔥' },
+      { user: alice._id, emoji: '❤️' },
+    ]);
+
+    // Bob taps 🔥 again → toggles off
+    const r4 = await api('PUT', `/chat/conversations/${id}/messages/${sent._id}/reaction`, bob, {
+      emoji: '🔥',
+    });
+    assert.equal(r4.status, 200);
+    assert.deepEqual(r4.body.data.message.reactions, [{ user: alice._id, emoji: '❤️' }]);
+
+    // Alice sends null → removes her reaction
+    const r5 = await api('PUT', `/chat/conversations/${id}/messages/${sent._id}/reaction`, alice, {
+      emoji: null,
+    });
+    assert.equal(r5.status, 200);
+    assert.deepEqual(r5.body.data.message.reactions, []);
+
+    // Add a reaction, then delete message → reactions cleared and further reactions rejected
+    await api('PUT', `/chat/conversations/${id}/messages/${sent._id}/reaction`, bob, {
+      emoji: '👍',
+    });
+    const del = await api('DELETE', `/chat/conversations/${id}/messages/${sent._id}`, alice);
+    assert.equal(del.status, 200);
+    assert.deepEqual(del.body.data.message.reactions, []);
+
+    const afterDelete = await api(
+      'PUT',
+      `/chat/conversations/${id}/messages/${sent._id}/reaction`,
+      bob,
+      { emoji: '👍' }
+    );
+    assert.equal(afterDelete.status, 400);
+  });
+});

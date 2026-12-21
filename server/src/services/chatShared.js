@@ -137,6 +137,26 @@ function senderUserOf(message, conversation) {
   return toUserView(conversation.participants.find((p) => idOf(p) === sender));
 }
 
+function toReplyView(reply) {
+  if (!reply || typeof reply !== 'object' || !reply.sender) return null;
+  const deleted = Boolean(reply.deletedAt);
+  return {
+    _id: idOf(reply),
+    sender: idOf(reply.sender),
+    body: deleted ? '' : reply.body || '',
+    image: Boolean(reply.image) && !deleted,
+    deleted,
+  };
+}
+
+function toReactionsView(message) {
+  if (message.deletedAt || !Array.isArray(message.reactions)) return [];
+  return message.reactions.map((r) => ({
+    user: idOf(r.user),
+    emoji: r.emoji,
+  }));
+}
+
 export function toMessageView(message, viewerId = null, conversation = null) {
   const view = {
     _id: idOf(message),
@@ -147,6 +167,8 @@ export function toMessageView(message, viewerId = null, conversation = null) {
       message.image && !message.deletedAt
         ? { width: message.image.width, height: message.image.height }
         : null,
+    replyTo: toReplyView(message.replyTo),
+    reactions: toReactionsView(message),
     clientId: message.clientId,
     createdAt: message.createdAt,
     deleted: Boolean(message.deletedAt),
