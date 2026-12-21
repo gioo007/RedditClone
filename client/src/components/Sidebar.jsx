@@ -5,6 +5,7 @@ import {
   BookmarkIcon,
   CloseIcon,
   CompassIcon,
+  FeedbackIcon,
   FlameIcon,
   HomeIcon,
   PlusIcon,
@@ -32,7 +33,7 @@ function SidebarLink({ to, icon, label, end = false, onClick }) {
   );
 }
 
-export default function Sidebar({ mobileOpen, onCloseMobile }) {
+export default function Sidebar({ mobileOpen, onCloseMobile, onOpenFeedback }) {
   const { communities, activeUser, isAuthenticated } = useHive();
   const joinedHives = isAuthenticated ? communities.filter((c) => c.isMember) : [];
 
@@ -146,6 +147,19 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
           label="Settings"
           onClick={onCloseMobile}
         />
+        {onOpenFeedback && (
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobile?.();
+              onOpenFeedback();
+            }}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-semibold text-hive-secondary transition hover:bg-hive-recessed hover:text-hive-ink"
+          >
+            <FeedbackIcon className="h-[18px] w-[18px] shrink-0" />
+            <span className="truncate">Send Feedback</span>
+          </button>
+        )}
       </div>
     </nav>
   );

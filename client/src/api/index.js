@@ -129,6 +129,9 @@ export const api = {
     markRead: (id) => apiRequest(`/chat/conversations/${id}/read`, { method: 'POST' }),
     unread: () => apiRequest('/chat/unread'),
   },
+  feedback: {
+    submit: (payload) => apiRequest('/feedback', { method: 'POST', body: payload }),
+  },
 };
 
 export default api;

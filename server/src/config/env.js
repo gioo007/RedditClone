@@ -55,4 +55,6 @@ export const env = {
   mailFrom:
     process.env.MAIL_FROM || process.env.SMTP_USER || 'HivePost <no-reply@hivepost.local>',
   googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+  feedbackNotifyEmail: (process.env.FEEDBACK_NOTIFY_EMAIL || '').trim(),
+  feedbackWebhookUrl: (process.env.FEEDBACK_WEBHOOK_URL || '').trim(),
 };

@@ -138,3 +138,9 @@ export const passwordCodeVerifyRateLimiter = createUserRateLimiter({
   max: 10,
   message: 'Too many verification attempts. Please wait a few minutes.',
 });
+
+export const feedbackRateLimiter = createUserRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: 'Too many feedback submissions. Please wait a few minutes before sending more.',
+});

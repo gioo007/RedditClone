@@ -48,6 +48,8 @@ x-server-env: &server-env
   SMTP_PASS: ${SMTP_PASS:-}
   MAIL_FROM: ${MAIL_FROM:-HivePost <no-reply@hivepost.local>}
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  FEEDBACK_NOTIFY_EMAIL: ${FEEDBACK_NOTIFY_EMAIL:-}
+  FEEDBACK_WEBHOOK_URL: ${FEEDBACK_WEBHOOK_URL:-}
 
 services:
   mongo:

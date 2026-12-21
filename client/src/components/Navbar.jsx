@@ -14,6 +14,7 @@ import {
   ChatIcon,
   ChevronDownIcon,
   CloseIcon,
+  FeedbackIcon,
   HiveLogoMark,
   LogOutIcon,
   MenuIcon,
@@ -26,7 +27,7 @@ import {
   UserIcon,
 } from './Icons.jsx';
 
-export default function Navbar({ onOpenMobileMenu }) {
+export default function Navbar({ onOpenMobileMenu, onOpenFeedback }) {
   const navigate = useNavigate();
   const { logout } = useAuth();
   const {
@@ -506,6 +507,19 @@ export default function Navbar({ onOpenMobileMenu }) {
                         <SettingsIcon className="h-4 w-4 text-hive-muted" />
                         <span>Settings & Account</span>
                       </Link>
+                      {onOpenFeedback && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            onOpenFeedback();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left font-medium text-hive-ink transition hover:bg-hive-recessed"
+                        >
+                          <FeedbackIcon className="h-4 w-4 text-hive-muted" />
+                          <span>Send Feedback</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={toggleTheme}
