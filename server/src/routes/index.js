@@ -5,6 +5,7 @@ import commentRoutes, { postCommentsRouter } from './comments.js';
 import communityRoutes from './community.routes.js';
 import feedRoutes from './feed.routes.js';
 import healthRoutes from './health.routes.js';
+import notificationRoutes from './notification.routes.js';
 import postRoutes from './post.routes.js';
 import searchRoutes from './search.js';
 import usersRoutes from './users.routes.js';
@@ -22,6 +23,7 @@ router.use('/posts/:id/comments', postCommentsRouter);
 router.use('/comments', commentRoutes);
 router.use('/search', searchRoutes);
 router.use('/chat', chatRoutes);
+router.use('/notifications', notificationRoutes);
 router.use('/', voteRoutes);
 
 export default router;

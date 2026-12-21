@@ -2,10 +2,6 @@ export function formatInfoTime(value) {
   return new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-/**
- * The rows of the "Message info" window: Sent, Delivered, Seen, and Edited when edited.
- * `done` is false for a step that hasn't happened yet.
- */
 export function messageInfoRows(info, format = formatInfoTime) {
   const rows = [
     { label: 'Sent', value: format(info.sentAt), done: true },

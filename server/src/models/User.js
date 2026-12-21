@@ -52,6 +52,11 @@ const userSchema = new mongoose.Schema(
       post: { type: Number, default: 0 },
       comment: { type: Number, default: 0 },
     },
+    notificationPrefs: {
+      replies: { type: Boolean, default: true },
+      upvotes: { type: Boolean, default: true },
+      mentions: { type: Boolean, default: true },
+    },
   },
   {
     timestamps: true,

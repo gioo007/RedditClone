@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { listSavedPostIds, listSavedPosts } from '../controllers/savedPost.controller.js';
 import { getProfile, listComments, listPosts, updateMe } from '../controllers/users.controller.js';
 import { optionalAuth, requireAuth } from '../schemas/middleware/auth.js';
 import {
@@ -26,11 +27,23 @@ const updateProfileBody = z
     bio: z.string().trim().max(500),
     avatarUrl: imageUrl,
     bannerUrl: imageUrl,
+    notificationPrefs: z
+      .object({ replies: z.boolean(), upvotes: z.boolean(), mentions: z.boolean() })
+      .partial(),
   })
   .partial()
   .refine((body) => Object.keys(body).length > 0, 'Nothing to update');
 
 router.patch('/me', requireAuth, validate({ body: updateProfileBody }), updateMe);
+
+router.get(
+  '/me/saved',
+  requireAuth,
+  validate({ query: cursorPaginationQuerySchema }),
+  listSavedPosts
+);
+
+router.get('/me/saved/ids', requireAuth, listSavedPostIds);
 
 router.get('/:username', validate({ params: usernameParams }), getProfile);
 

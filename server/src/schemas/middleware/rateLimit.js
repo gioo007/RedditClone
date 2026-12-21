@@ -54,13 +54,6 @@ export function createUserRateLimiter({
   return middleware;
 }
 
-/**
- * Per-user in-memory token bucket rate limiter middleware.
- * Each key (user id, falling back to ip) owns a bucket of up to `capacity` tokens that
- * refills continuously at `refillPerSecond`. A request spends one token; an empty bucket
- * answers 429 with `Retry-After` set to the seconds until the next token is available.
- * Refill is computed lazily from elapsed time, so no timers run.
- */
 export function createTokenBucketLimiter({
   capacity,
   refillPerSecond,

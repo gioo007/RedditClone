@@ -14,7 +14,7 @@ const CASE_INSENSITIVE = { locale: 'en', strength: 2 };
 const AUTHOR_FIELDS = 'username displayName avatarUrl';
 
 async function findUser(username) {
-  const user = await User.findOne({ username }).collation(CASE_INSENSITIVE).select('-email').lean();
+  const user = await User.findOne({ username }).collation(CASE_INSENSITIVE).select('-email -notificationPrefs').lean();
   if (!user) throw ApiError.notFound('User not found');
   return user;
 }
@@ -23,13 +23,16 @@ export async function getProfile(username) {
   return findUser(username);
 }
 
-export async function updateProfile(userId, changes) {
+export async function updateProfile(userId, { notificationPrefs = {}, ...changes }) {
+  for (const [key, value] of Object.entries(notificationPrefs)) {
+    changes[`notificationPrefs.${key}`] = value;
+  }
   const user = await User.findByIdAndUpdate(userId, changes, {
     new: true,
     runValidators: true,
-  }).lean();
+  });
   if (!user) throw ApiError.notFound('User not found');
-  return user;
+  return user.toJSON();
 }
 
 // Shared by posts and comments: one page of a user's visible items

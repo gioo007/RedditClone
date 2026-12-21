@@ -1,4 +1,8 @@
+import { MAX_CHAT_IMAGE_BYTES } from '../utils/chatImage.js';
 import { cursorPaginationQuerySchema, objectIdSchema, z } from './middleware/validate.js';
+
+const MAX_IMAGE_BASE64_LENGTH = Math.ceil(MAX_CHAT_IMAGE_BYTES / 3) * 4;
+const MAX_IMAGE_SIDE = 4096;
 
 export const messageParamsSchema = z.object({
   id: objectIdSchema,
@@ -23,10 +27,24 @@ export const startChatBodySchema = z.object({
   clientId,
 });
 
-export const sendMessageBodySchema = z.object({
-  body: messageBody,
-  clientId,
+const imageSide = z.number().int().min(1).max(MAX_IMAGE_SIDE);
+
+const messageImage = z.object({
+  data: z.string().min(1).max(MAX_IMAGE_BASE64_LENGTH, 'The image is too large'),
+  width: imageSide,
+  height: imageSide,
 });
+
+export const sendMessageBodySchema = z
+  .object({
+    body: z.string().trim().max(2000, 'Message cannot exceed 2000 characters').default(''),
+    image: messageImage.optional(),
+    clientId,
+  })
+  .refine((message) => message.body.length > 0 || message.image, {
+    path: ['body'],
+    message: 'Message cannot be empty',
+  });
 
 export const editMessageBodySchema = z.object({
   body: messageBody,
