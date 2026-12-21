@@ -1,9 +1,6 @@
 name: Test
 
 on:
-  push:
-    branches-ignore:
-      - DEV
   pull_request:
     branches:
       - main
