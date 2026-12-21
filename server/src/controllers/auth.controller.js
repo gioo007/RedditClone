@@ -3,8 +3,10 @@ import { User } from '../models/User.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import {
+  authenticateWithGoogle,
   completeChangePassword,
   completeForgotPasswordReset,
+  completeGoogleSignup,
   getRefreshCookieOptions,
   loginAccount,
   logoutSession,
@@ -111,4 +113,21 @@ export const confirmChangePassword = asyncHandler(async (req, res) => {
     req.body.password
   );
   return sendAuthResponse(res, result);
+});
+
+export const googleAuth = asyncHandler(async (req, res) => {
+  const result = await authenticateWithGoogle(req.body.credential);
+  if (result.needsUsername) {
+    res.set('Cache-Control', 'no-store');
+    return res.status(200).json({ success: true, data: result });
+  }
+  return sendAuthResponse(res, result, 200);
+});
+
+export const completeGoogleAuth = asyncHandler(async (req, res) => {
+  const result = await completeGoogleSignup({
+    pendingToken: req.body.pendingToken,
+    username: req.body.username,
+  });
+  return sendAuthResponse(res, result, 201);
 });

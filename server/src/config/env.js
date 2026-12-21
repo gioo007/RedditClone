@@ -54,4 +54,5 @@ export const env = {
   smtpPass: process.env.SMTP_PASS || '',
   mailFrom:
     process.env.MAIL_FROM || process.env.SMTP_USER || 'HivePost <no-reply@hivepost.local>',
+  googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
 };

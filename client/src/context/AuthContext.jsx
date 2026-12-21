@@ -120,6 +120,27 @@ export function AuthProvider({ children }) {
     setAuthError(null);
   }, []);
 
+  const googleLogin = useCallback(
+    async (credential) => {
+      const res = await api.auth.googleLogin(credential);
+      if (res?.data?.needsUsername) {
+        return res.data;
+      }
+      applySession(res.data);
+      return res.data.user;
+    },
+    [applySession]
+  );
+
+  const completeGoogleSignup = useCallback(
+    async ({ pendingToken, username }) => {
+      const res = await api.auth.completeGoogleSignup({ pendingToken, username });
+      applySession(res.data);
+      return res.data.user;
+    },
+    [applySession]
+  );
+
   const logout = useCallback(async () => {
     authRequestId.current += 1;
     setIsLoading(false);
@@ -145,6 +166,8 @@ export function AuthProvider({ children }) {
       setUser,
       applySession,
       login,
+      googleLogin,
+      completeGoogleSignup,
       register,
       verifyRegister,
       logout,
@@ -157,6 +180,8 @@ export function AuthProvider({ children }) {
       sessionExpiredCount,
       applySession,
       login,
+      googleLogin,
+      completeGoogleSignup,
       register,
       verifyRegister,
       logout,

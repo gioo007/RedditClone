@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import GoogleSignInButton from '../components/GoogleSignInButton.jsx';
+import HexAvatar from '../components/HexAvatar.jsx';
 import { HiveLogoMark } from '../components/Icons.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import './auth.css';
@@ -163,7 +165,7 @@ function AuthField({
 
 export default function AuthPage({ mode }) {
   const isSignup = mode === 'signup';
-  const { login, register, verifyRegister } = useAuth();
+  const { login, googleLogin, completeGoogleSignup, register, verifyRegister } = useAuth();
   const navigate = useNavigate();
   const [values, setValues] = useState({
     username: '',
@@ -175,6 +177,8 @@ export default function AuthPage({ mode }) {
   const [signupVerify, setSignupVerify] = useState(null); // { email, maskedEmail }
   const [signupCode, setSignupCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [googlePending, setGooglePending] = useState(null);
+  const [googleUsername, setGoogleUsername] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [errorMessage, setErrorMessage] = useState('');
   const [status, setStatus] = useState('idle');
@@ -186,6 +190,8 @@ export default function AuthPage({ mode }) {
     setSignupVerify(null);
     setSignupCode('');
     setResendCooldown(0);
+    setGooglePending(null);
+    setGoogleUsername('');
     setFieldErrors({});
     setErrorMessage('');
   }, [isSignup]);
@@ -232,7 +238,7 @@ export default function AuthPage({ mode }) {
       window.removeEventListener('resize', fitCard);
       window.visualViewport?.removeEventListener('resize', fitCard);
     };
-  }, [errorMessage, fieldErrors, isSignup, signupVerify, values.password]);
+  }, [errorMessage, fieldErrors, googlePending, isSignup, signupVerify, values.password]);
 
   function updateField(event) {
     const { name, value } = event.target;
@@ -405,6 +411,81 @@ export default function AuthPage({ mode }) {
     }
   }
 
+  async function handleGoogleCredential(credential) {
+    if (status === 'loading' || status === 'success') return;
+    setErrorMessage('');
+    setFieldErrors({});
+    setStatus('loading');
+    successTone.current = createSuccessTone();
+
+    try {
+      const result = await googleLogin(credential);
+      if (result?.needsUsername) {
+        try {
+          successTone.current?.close?.();
+        } catch {
+          // Ignore audio cleanup errors
+        }
+        setGooglePending(result);
+        setGoogleUsername(result.suggestedUsername || '');
+        setStatus('idle');
+        return;
+      }
+
+      await finishSuccess();
+    } catch (error) {
+      try {
+        successTone.current?.close?.();
+      } catch {
+        // Ignore audio cleanup errors
+      }
+      setErrorMessage(error?.message || 'Unable to sign in with Google right now.');
+      setStatus('idle');
+    }
+  }
+
+  async function handleCompleteGoogleSignup(event) {
+    event.preventDefault();
+    if (status === 'loading' || status === 'success' || !googlePending) return;
+
+    const trimmedUsername = googleUsername.trim();
+    if (!trimmedUsername) {
+      setFieldErrors({ username: 'Enter a username.' });
+      return;
+    }
+    if (!/^[a-zA-Z0-9_]{3,30}$/.test(trimmedUsername)) {
+      setFieldErrors({ username: 'Use 3–30 letters, numbers, or underscores.' });
+      return;
+    }
+
+    setFieldErrors({});
+    setErrorMessage('');
+    setStatus('loading');
+    successTone.current = createSuccessTone();
+
+    try {
+      await completeGoogleSignup({
+        pendingToken: googlePending.pendingToken,
+        username: trimmedUsername,
+      });
+      await finishSuccess();
+    } catch (error) {
+      try {
+        successTone.current?.close?.();
+      } catch {
+        // Ignore audio cleanup errors
+      }
+      const serverFieldErrors = getErrorFields(error);
+      setFieldErrors(serverFieldErrors);
+      setErrorMessage(
+        Object.keys(serverFieldErrors).length === 0
+          ? error?.message || 'Unable to finish Google sign-up. Please try again.'
+          : ''
+      );
+      setStatus('idle');
+    }
+  }
+
   return (
     <main className="auth-page honeycomb-subtle" ref={pageRef}>
       <section className="auth-card" ref={cardRef} aria-labelledby="auth-title">
@@ -417,22 +498,105 @@ export default function AuthPage({ mode }) {
 
         <div className="auth-heading">
           <h1 id="auth-title">
-            {signupVerify
-              ? 'Verify your email'
-              : isSignup
-                ? 'Join HivePost'
-                : 'Sign in to HivePost'}
+            {googlePending
+              ? 'Choose your handle'
+              : signupVerify
+                ? 'Verify your email'
+                : isSignup
+                  ? 'Join HivePost'
+                  : 'Sign in to HivePost'}
           </h1>
           <p>
-            {signupVerify
-              ? `Enter the 6-digit code we sent to ${signupVerify.maskedEmail}.`
-              : isSignup
-                ? 'Claim your handle, join your favorite hives, and share ideas.'
-                : 'Your hives, saved threads, and conversations are waiting.'}
+            {googlePending
+              ? 'Pick a unique HivePost username to finish setting up your account.'
+              : signupVerify
+                ? `Enter the 6-digit code we sent to ${signupVerify.maskedEmail}.`
+                : isSignup
+                  ? 'Claim your handle, join your favorite hives, and share ideas.'
+                  : 'Your hives, saved threads, and conversations are waiting.'}
           </p>
         </div>
 
-        {signupVerify ? (
+        {googlePending ? (
+          <form className="auth-form" onSubmit={handleCompleteGoogleSignup} noValidate>
+            <div className="auth-google-account">
+              <HexAvatar
+                name={googlePending.displayName || googlePending.email}
+                src={googlePending.avatarUrl}
+                size="sm"
+              />
+              <div className="auth-google-account-meta">
+                {googlePending.displayName && (
+                  <p className="auth-google-account-name">{googlePending.displayName}</p>
+                )}
+                <p className="auth-google-account-email">{googlePending.email}</p>
+              </div>
+            </div>
+
+            <AuthField
+              autoComplete="username"
+              error={fieldErrors.username}
+              hint="3–30 letters, numbers, or underscores. Shown as u/your_handle."
+              icon="user"
+              label="Username"
+              maxLength={30}
+              minLength={3}
+              name="username"
+              onChange={(event) => {
+                setGoogleUsername(event.target.value);
+                setFieldErrors((current) => ({ ...current, username: '' }));
+                setErrorMessage('');
+              }}
+              placeholder="Choose a username"
+              value={googleUsername}
+            />
+
+            {errorMessage && (
+              <p className="auth-error-banner" role="alert">
+                {errorMessage}
+              </p>
+            )}
+
+            <button
+              className={`auth-submit${status === 'success' ? ' auth-submit-success' : ''}`}
+              disabled={status === 'loading' || status === 'success'}
+              type="submit"
+              aria-live="polite"
+              aria-busy={status === 'loading'}
+            >
+              {status === 'loading' ? (
+                <>
+                  <span className="auth-spinner" aria-hidden="true" />
+                  <span>Creating account</span>
+                </>
+              ) : status === 'success' ? (
+                <>
+                  <span className="auth-checkmark">
+                    <SuccessMark />
+                  </span>
+                  <span>Welcome to the hive</span>
+                </>
+              ) : (
+                'Continue to HivePost'
+              )}
+            </button>
+
+            <div className="auth-form-options" style={{ justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="auth-text-button"
+                onClick={() => {
+                  setGooglePending(null);
+                  setGoogleUsername('');
+                  setFieldErrors({});
+                  setErrorMessage('');
+                }}
+              >
+                Use a different account
+              </button>
+            </div>
+          </form>
+        ) : signupVerify ? (
           <form className="auth-form" onSubmit={handleVerifySignupCode} noValidate>
             <div className="auth-field-wrap">
               <label className="auth-label" htmlFor="auth-signup-code">
@@ -627,58 +791,22 @@ export default function AuthPage({ mode }) {
         </form>
         )}
 
-        <p className="auth-switch">
-          {isSignup ? 'Already in the hive?' : 'New to HivePost?'}{' '}
-          <Link to={isSignup ? '/login' : '/signup'}>{isSignup ? 'Sign In' : 'Join Now'}</Link>
-        </p>
+        {!googlePending && (
+          <p className="auth-switch">
+            {isSignup ? 'Already in the hive?' : 'New to HivePost?'}{' '}
+            <Link to={isSignup ? '/login' : '/signup'}>{isSignup ? 'Sign In' : 'Join Now'}</Link>
+          </p>
+        )}
 
-        <div className="auth-providers">
-          <button
-            aria-label="Google sign-in coming soon"
-            className="auth-provider-button"
-            disabled
-            title="Google sign-in coming soon"
-            type="button"
-          >
-            <svg className="auth-google-mark" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.8 3-4.3 3-7.3Z"
-                fill="#4285F4"
-              />
-              <path
-                d="M12 22c2.7 0 5-.9 6.7-2.5l-3.2-2.5c-.9.6-2 1-3.5 1-2.7 0-5-1.8-5.8-4.3H3v2.6A10 10 0 0 0 12 22Z"
-                fill="#34A853"
-              />
-              <path d="M6.2 13.7a6 6 0 0 1 0-3.4V7.7H3a10 10 0 0 0 0 8.6l3.2-2.6Z" fill="#FBBC05" />
-              <path
-                d="M12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A9.7 9.7 0 0 0 12 2a10 10 0 0 0-9 5.7l3.2 2.6C7 7.8 9.3 6 12 6Z"
-                fill="#EA4335"
-              />
-            </svg>
-          </button>
-          <button
-            aria-label="Apple sign-in coming soon"
-            className="auth-provider-button"
-            disabled
-            title="Apple sign-in coming soon"
-            type="button"
-          >
-            <svg className="auth-apple-mark" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M16.4 12.8c0-2 1.6-3 1.7-3.1a3.7 3.7 0 0 0-2.9-1.6c-1.2-.1-2.3.7-2.9.7-.6 0-1.5-.7-2.5-.7a3.9 3.9 0 0 0-3.3 2c-1.4 2.4-.4 6 1 8 .7 1 1.5 2 2.5 2s1.3-.6 2.5-.6 1.6.6 2.6.6 1.7-.9 2.4-1.9a8 8 0 0 0 1.1-2.2 3.4 3.4 0 0 1-2.2-3.2ZM14.5 6.8a3.7 3.7 0 0 0 .9-2.7 3.8 3.8 0 0 0-2.5 1.3 3.5 3.5 0 0 0-.9 2.6 3.2 3.2 0 0 0 2.5-1.2Z" />
-            </svg>
-          </button>
-          <button
-            aria-label="GitHub sign-in coming soon"
-            className="auth-provider-button"
-            disabled
-            title="GitHub sign-in coming soon"
-            type="button"
-          >
-            <svg className="auth-github-mark" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 .9a11.1 11.1 0 0 0-3.5 21.6c.6.1.8-.2.8-.5v-2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.2-1.6-1.2-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.1 1.7 1.1 1 .1.8 2.2 3.4 1.6.1-.7.4-1.2.7-1.5-2.5-.3-5.2-1.2-5.2-5.5 0-1.2.4-2.1 1.1-2.9-.1-.3-.5-1.4.1-2.9 0 0 .9-.3 3 1.1a10.4 10.4 0 0 1 5.5 0c2.1-1.4 3-1.1 3-1.1.6 1.5.2 2.6.1 2.9.7.8 1.1 1.7 1.1 2.9 0 4.3-2.6 5.2-5.2 5.5.4.3.8 1 .8 2v3c0 .3.2.6.8.5A11.1 11.1 0 0 0 12 .9Z" />
-            </svg>
-          </button>
-        </div>
+        {!signupVerify && !googlePending && (
+          <GoogleSignInButton
+            mode={isSignup ? 'signup' : 'login'}
+            disabled={status === 'loading' || status === 'success'}
+            withDivider
+            onCredential={handleGoogleCredential}
+            onError={(msg) => setErrorMessage(msg)}
+          />
+        )}
 
         <p className="auth-legal">
           By continuing, you agree to keep HivePost welcoming, constructive, and respectful.

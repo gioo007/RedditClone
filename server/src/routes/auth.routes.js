@@ -6,8 +6,10 @@ import {
 } from '../schemas/middleware/rateLimit.js';
 import { validate, z } from '../schemas/middleware/validate.js';
 import {
+  completeGoogleAuth,
   confirmChangePassword,
   forgotPassword,
+  googleAuth,
   login,
   logout,
   me,
@@ -58,6 +60,22 @@ const resetPasswordSchema = z
   .object({ resetToken: resetTokenSchema, password: passwordSchema })
   .strict();
 const verifyChangeCodeSchema = z.object({ code: sixDigitCodeSchema }).strict();
+const googleAuthSchema = z
+  .object({
+    credential: z.string().trim().min(10).max(4096),
+  })
+  .strict();
+const googleCompleteSchema = z
+  .object({
+    pendingToken: resetTokenSchema,
+    username: z
+      .string()
+      .trim()
+      .min(3)
+      .max(30)
+      .regex(/^[a-zA-Z0-9_]+$/),
+  })
+  .strict();
 
 function requireTrustedOrigin(req, _res, next) {
   const origin = req.get('origin');
@@ -86,6 +104,13 @@ router.post(
   verifyRegister
 );
 router.post('/login', requireTrustedOrigin, validate({ body: loginSchema }), login);
+router.post('/google', requireTrustedOrigin, validate({ body: googleAuthSchema }), googleAuth);
+router.post(
+  '/google/complete',
+  requireTrustedOrigin,
+  validate({ body: googleCompleteSchema }),
+  completeGoogleAuth
+);
 router.post('/refresh', requireTrustedOrigin, refresh);
 router.post('/logout', requireTrustedOrigin, logout);
 router.get('/me', requireAuth, me);

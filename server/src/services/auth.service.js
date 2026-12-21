@@ -7,6 +7,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
+import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { PasswordResetCode } from '../models/PasswordResetCode.js';
@@ -285,9 +286,10 @@ export async function loginAccount(identifier, submittedPassword) {
     $or: [{ email: normalizedIdentifier }, { username: normalizedIdentifier }],
   }).select('+passwordHash');
 
-  const passwordMatches = user
-    ? await argon2.verify(user.passwordHash, normalizedPassword).catch(() => false)
-    : false;
+  const passwordMatches =
+    user && typeof user.passwordHash === 'string' && user.passwordHash.length > 0
+      ? await argon2.verify(user.passwordHash, normalizedPassword).catch(() => false)
+      : false;
   if (!user || !passwordMatches) {
     throw ApiError.unauthorized(AUTH_FAILURE);
   }
@@ -598,5 +600,271 @@ export async function completeChangePassword(userId, resetToken, newPassword) {
   const familyId = randomUUID();
   const refreshToken = await createRefreshToken(user._id, familyId, expiresAt);
   auditSuccess('auth.password.changed', user._id);
+  return { payload: authPayload(user), refreshToken, refreshExpiresAt: expiresAt };
+}
+
+const INVALID_GOOGLE_SIGNUP_TOKEN_MESSAGE =
+  'Google sign-up session expired. Please sign in with Google again.';
+
+let customGoogleTokenVerifier = null;
+let cachedGoogleClient = null;
+let cachedGoogleClientId = '';
+
+export function setGoogleTokenVerifier(fn) {
+  customGoogleTokenVerifier = fn;
+}
+
+export function resetGoogleTokenVerifier() {
+  customGoogleTokenVerifier = null;
+}
+
+async function verifyGoogleIdToken(credential) {
+  if (customGoogleTokenVerifier) {
+    return customGoogleTokenVerifier(credential);
+  }
+
+  const clientId = env.googleClientId;
+  if (!clientId) {
+    throw new ApiError(
+      503,
+      'GOOGLE_AUTH_UNAVAILABLE',
+      'Google Sign-In is not configured on the server'
+    );
+  }
+
+  if (!cachedGoogleClient || cachedGoogleClientId !== clientId) {
+    cachedGoogleClient = new OAuth2Client(clientId);
+    cachedGoogleClientId = clientId;
+  }
+
+  try {
+    const ticket = await cachedGoogleClient.verifyIdToken({
+      idToken: credential,
+      audience: clientId,
+    });
+    return ticket.getPayload();
+  } catch {
+    throw ApiError.unauthorized('Invalid or expired Google credential');
+  }
+}
+
+function sanitizeGoogleDisplayName(name) {
+  return String(name || '')
+    .trim()
+    .slice(0, 50);
+}
+
+function sanitizeGoogleAvatarUrl(url) {
+  const trimmed = String(url || '').trim();
+  if (!trimmed || trimmed.length > 500) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+async function suggestUsername(email, displayName) {
+  const localPart = String(email || '').split('@')[0] || '';
+  const source = localPart || String(displayName || '');
+  let base = source
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+  if (base.length < 3) {
+    base = base ? `bee_${base}` : 'hive_bee';
+  }
+  base = base.slice(0, 24).replace(/_+$/g, '');
+  if (base.length < 3) {
+    base = 'hive_bee';
+  }
+
+  if (!(await User.exists({ username: base }))) {
+    return base;
+  }
+
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const candidate = `${base.slice(0, 26)}_${attempt}`;
+    if (!(await User.exists({ username: candidate }))) {
+      return candidate;
+    }
+  }
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const suffix = randomInt(100, 9999);
+    const candidate = `${base.slice(0, 24)}_${suffix}`;
+    if (!(await User.exists({ username: candidate }))) {
+      return candidate;
+    }
+  }
+
+  return `${base.slice(0, 20)}_${randomInt(100000, 999999)}`;
+}
+
+function issueGoogleSignupToken({ sub, email, displayName, avatarUrl }) {
+  return jwt.sign(
+    {
+      sub: String(sub),
+      email,
+      displayName,
+      avatarUrl,
+      purpose: 'google_signup',
+    },
+    env.jwtSecret,
+    {
+      algorithm: 'HS256',
+      expiresIn: '10m',
+      issuer: env.jwtIssuer,
+      audience: env.jwtAudience,
+    }
+  );
+}
+
+function verifyGoogleSignupToken(token) {
+  let payload;
+  try {
+    payload = jwt.verify(token, env.jwtSecret, {
+      algorithms: ['HS256'],
+      issuer: env.jwtIssuer,
+      audience: env.jwtAudience,
+    });
+  } catch {
+    throw ApiError.badRequest(INVALID_GOOGLE_SIGNUP_TOKEN_MESSAGE);
+  }
+
+  if (
+    typeof payload === 'string' ||
+    payload.purpose !== 'google_signup' ||
+    typeof payload.sub !== 'string' ||
+    !payload.sub.trim() ||
+    typeof payload.email !== 'string' ||
+    !payload.email.trim()
+  ) {
+    throw ApiError.badRequest(INVALID_GOOGLE_SIGNUP_TOKEN_MESSAGE);
+  }
+
+  return payload;
+}
+
+export async function authenticateWithGoogle(credential) {
+  const googleProfile = await verifyGoogleIdToken(credential);
+  if (
+    !googleProfile ||
+    typeof googleProfile.sub !== 'string' ||
+    !googleProfile.sub.trim() ||
+    typeof googleProfile.email !== 'string' ||
+    !googleProfile.email.trim()
+  ) {
+    throw ApiError.unauthorized('Invalid Google account payload');
+  }
+
+  if (googleProfile.email_verified !== true) {
+    throw ApiError.unauthorized('Your Google email address must be verified to sign in');
+  }
+
+  const googleId = googleProfile.sub.trim();
+  const email = googleProfile.email.trim().toLowerCase();
+  const displayName = sanitizeGoogleDisplayName(googleProfile.name);
+  const avatarUrl = sanitizeGoogleAvatarUrl(googleProfile.picture);
+
+  let user = await User.findOne({ googleId });
+  if (user) {
+    const expiresAt = new Date(Date.now() + REFRESH_LIFETIME_MS);
+    const familyId = randomUUID();
+    const refreshToken = await createRefreshToken(user._id, familyId, expiresAt);
+    auditSuccess('auth.google.login', user._id);
+    return {
+      needsUsername: false,
+      payload: authPayload(user),
+      refreshToken,
+      refreshExpiresAt: expiresAt,
+    };
+  }
+
+  user = await User.findOne({ email }).select('+googleId');
+  if (user) {
+    if (user.googleId && user.googleId !== googleId) {
+      throw ApiError.conflict('This email is already linked to a different Google account');
+    }
+
+    user.googleId = googleId;
+    if (!user.displayName && displayName) {
+      user.displayName = displayName;
+    }
+    if (!user.avatarUrl && avatarUrl) {
+      user.avatarUrl = avatarUrl;
+    }
+    await user.save();
+
+    const expiresAt = new Date(Date.now() + REFRESH_LIFETIME_MS);
+    const familyId = randomUUID();
+    const refreshToken = await createRefreshToken(user._id, familyId, expiresAt);
+    auditSuccess('auth.google.linked', user._id);
+    return {
+      needsUsername: false,
+      payload: authPayload(user),
+      refreshToken,
+      refreshExpiresAt: expiresAt,
+    };
+  }
+
+  const suggestedUsername = await suggestUsername(email, displayName);
+  const pendingToken = issueGoogleSignupToken({
+    sub: googleId,
+    email,
+    displayName,
+    avatarUrl,
+  });
+
+  return {
+    needsUsername: true,
+    pendingToken,
+    suggestedUsername,
+    email,
+    displayName,
+    avatarUrl,
+  };
+}
+
+export async function completeGoogleSignup({ pendingToken, username }) {
+  const claims = verifyGoogleSignupToken(pendingToken);
+  const normalizedUsername = username.trim().toLowerCase();
+  const googleId = claims.sub.trim();
+  const email = claims.email.trim().toLowerCase();
+
+  if (await User.exists({ username: normalizedUsername })) {
+    throw ApiError.conflict('username taken', [{ field: 'username', message: 'username taken' }]);
+  }
+
+  if (await User.exists({ $or: [{ googleId }, { email }] })) {
+    throw ApiError.conflict(
+      'An account with this Google email already exists. Please sign in with Google again.'
+    );
+  }
+
+  let user;
+  try {
+    user = await User.create({
+      username: normalizedUsername,
+      email,
+      passwordHash: null,
+      googleId,
+      displayName: sanitizeGoogleDisplayName(claims.displayName),
+      avatarUrl: sanitizeGoogleAvatarUrl(claims.avatarUrl),
+    });
+  } catch (err) {
+    const conflict = duplicateAccountError(err);
+    if (conflict) throw conflict;
+    throw err;
+  }
+
+  const expiresAt = new Date(Date.now() + REFRESH_LIFETIME_MS);
+  const familyId = randomUUID();
+  const refreshToken = await createRefreshToken(user._id, familyId, expiresAt);
+  auditSuccess('auth.google.register', user._id);
   return { payload: authPayload(user), refreshToken, refreshExpiresAt: expiresAt };
 }

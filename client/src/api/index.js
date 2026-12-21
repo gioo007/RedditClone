@@ -11,6 +11,13 @@ export const api = {
     verifyRegister: (email, code) =>
       apiRequest('/auth/register/verify', { method: 'POST', body: { email, code } }),
     login: (payload) => apiRequest('/auth/login', { method: 'POST', body: payload }),
+    googleLogin: (credential) =>
+      apiRequest('/auth/google', { method: 'POST', body: { credential } }),
+    completeGoogleSignup: ({ pendingToken, username }) =>
+      apiRequest('/auth/google/complete', {
+        method: 'POST',
+        body: { pendingToken, username },
+      }),
     refresh: () => apiRequest('/auth/refresh', { method: 'POST' }),
     me: () => apiRequest('/auth/me'),
     logout: () => apiRequest('/auth/logout', { method: 'POST' }),
