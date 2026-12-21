@@ -1,6 +1,7 @@
 import app from './app.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import { env } from './config/env.js';
+import { closeSocket, initSocket } from './realtime/socket.js';
 
 async function startServer() {
   if (env.nodeEnv === 'production' && Buffer.byteLength(env.jwtSecret, 'utf8') < 32) {
@@ -14,12 +15,15 @@ async function startServer() {
     console.log(`[server] Swagger UI available at http://localhost:${env.port}/api/docs`);
   });
 
+  // Socket.IO shares the HTTP server and port with Express (path /socket.io).
+  initSocket(server);
+
   const shutdown = async (signal) => {
     console.log(`\n[server] Received ${signal}. Shutting down gracefully...`);
-    server.close(async () => {
-      await disconnectDB();
-      process.exit(0);
-    });
+    // Closing Socket.IO also closes the HTTP server it is attached to.
+    await closeSocket();
+    await disconnectDB();
+    process.exit(0);
   };
 
   process.on('SIGINT', () => shutdown('SIGINT'));
