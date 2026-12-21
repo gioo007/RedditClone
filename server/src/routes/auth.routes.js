@@ -33,7 +33,7 @@ function requireTrustedOrigin(req, _res, next) {
   if (!origin) return next();
 
   try {
-    if (new URL(origin).origin === new URL(env.clientUrl).origin) return next();
+    if (env.clientOrigins.includes(new URL(origin).origin)) return next();
   } catch {
     return next(ApiError.forbidden('Origin is not allowed'));
   }
