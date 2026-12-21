@@ -63,6 +63,6 @@ async function startServer() {
 }
 
 startServer().catch((err) => {
-  console.error('[server] Fatal startup error:', err?.name || 'Error');
+  console.error('[server] Fatal startup error:', err?.name || 'Error', err?.message || '');
   process.exit(1);
 });

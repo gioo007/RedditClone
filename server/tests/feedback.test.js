@@ -189,6 +189,42 @@ describe('Feedback & Bug Report API (/api/feedback)', () => {
     }
   });
 
+  it('falls back to smtpUser when feedbackNotifyEmail is unset and SMTP is configured', async () => {
+    const prevEmail = env.feedbackNotifyEmail;
+    const prevHost = env.smtpHost;
+    const prevUser = env.smtpUser;
+    env.feedbackNotifyEmail = '';
+    env.smtpHost = 'smtp.gmail.com';
+    env.smtpUser = 'noreply.hivepost@gmail.com';
+
+    const sentMails = [];
+    setMailSender(async (mail) => {
+      sentMails.push(mail);
+    });
+
+    try {
+      const res = await fetch(`${baseUrl}/api/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: 'feature',
+          subject: 'Self-emailed feedback',
+          message: 'Feedback should arrive at SMTP_USER when FEEDBACK_NOTIFY_EMAIL is blank.',
+        }),
+      });
+      assert.equal(res.status, 201);
+
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      assert.equal(sentMails.length, 1);
+      assert.equal(sentMails[0].to, 'noreply.hivepost@gmail.com');
+      assert.match(sentMails[0].subject, /Feature Request/);
+    } finally {
+      env.feedbackNotifyEmail = prevEmail;
+      env.smtpHost = prevHost;
+      env.smtpUser = prevUser;
+    }
+  });
+
   it('rate limits after 5 submissions within 15 minutes', async () => {
     const payload = {
       category: 'other',

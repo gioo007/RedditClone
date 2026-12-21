@@ -78,7 +78,7 @@ export default function FeedbackModal({ onClose }) {
         category,
         subject: trimmedSubject,
         message: trimmedMessage,
-        pageUrl,
+        pageUrl: pageUrl.slice(0, 500),
         ...(trimmedEmail ? { contactEmail: trimmedEmail } : {}),
       });
       pushToast('Thanks! Your feedback was submitted.');
@@ -96,7 +96,7 @@ export default function FeedbackModal({ onClose }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="feedback-modal-title"
-      onClick={(event) => {
+      onMouseDown={(event) => {
         if (event.target === event.currentTarget && !submitting) onClose();
       }}
     >
@@ -133,7 +133,11 @@ export default function FeedbackModal({ onClose }) {
         <div className="mt-4 space-y-4">
           <div>
             <span className="block text-xs font-bold text-hive-ink">Category</span>
-            <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Feedback category">
+            <div
+              className="mt-1.5 flex flex-wrap gap-2"
+              role="group"
+              aria-label="Feedback category"
+            >
               {CATEGORIES.map((item) => {
                 const selected = item.id === category;
                 return (
@@ -238,7 +242,9 @@ export default function FeedbackModal({ onClose }) {
           )}
 
           <p className="truncate text-[11px] text-hive-muted">
-            {isAuthenticated && user?.username ? `Submitting as u/${user.username}` : 'Submitting as guest'}
+            {isAuthenticated && user?.username
+              ? `Submitting as u/${user.username}`
+              : 'Submitting as guest'}
             {pagePath ? ` · Current page: ${pagePath}` : ''}
           </p>
 

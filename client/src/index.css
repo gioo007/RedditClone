@@ -80,14 +80,6 @@
     -webkit-touch-callout: none;
   }
 
-  @media (pointer: coarse) {
-    input,
-    textarea,
-    select {
-      font-size: 16px;
-    }
-  }
-
   ::selection {
     background-color: rgb(245 183 0 / 32%);
     color: var(--hive-ink);
@@ -121,6 +113,15 @@
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Keep inputs at >= 16px on touch devices so iOS Safari does not auto-zoom on focus */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
 }
 
 /* Crisp flat-top & pointy-top hexagon clipping helpers for avatars and hive marks */

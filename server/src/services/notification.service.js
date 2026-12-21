@@ -31,11 +31,13 @@ function formatNotification(doc) {
           avatarUrl: actor.avatarUrl || '',
         }
       : null,
-    post: {
-      _id: String(post._id),
-      title: post.title,
-      communityName: post.community?.name || '',
-    },
+    post: post
+      ? {
+          _id: String(post._id),
+          title: post.title,
+          communityName: post.community?.name || '',
+        }
+      : null,
     commentId: doc.comment ? String(doc.comment) : null,
     milestone: doc.milestone ?? null,
     read: doc.read,
@@ -174,7 +176,7 @@ export async function listNotifications(userId, query) {
   const last = page[page.length - 1];
 
   return {
-    items: page.map(formatNotification),
+    items: page.filter((doc) => Boolean(doc.post)).map(formatNotification),
     unreadCount,
     pagination: {
       nextCursor: hasMore ? encodeCursor({ value: last.createdAt, id: last._id }) : null,

@@ -413,6 +413,12 @@ describe('AI Service Multimodal Image Support', () => {
     assert.equal(isBlockedIp('::1'), true);
     assert.equal(isBlockedIp('0:0:0:0:0:0:0:1'), true);
     assert.equal(isBlockedIp('::ffff:127.0.0.1'), true);
+    assert.equal(isBlockedIp('::127.0.0.1'), true);
+    assert.equal(isBlockedIp('::169.254.169.254'), true);
+    assert.equal(isBlockedIp('64:ff9b::169.254.169.254'), true);
+    assert.equal(isBlockedIp('2002:7f00:0001::1'), true);
+    assert.equal(isBlockedIp('2001::1'), true);
+    assert.equal(isBlockedIp('100::1'), true);
     assert.equal(isBlockedIp('fc00::1'), true);
     assert.equal(isBlockedIp('fe80::1'), true);
 

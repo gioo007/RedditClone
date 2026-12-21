@@ -31,7 +31,6 @@ export async function recountWithout(userId, conversation) {
   const messages = await Message.find({
     conversation: conversation._id,
     'recipients.user': userId,
-    'recipients.readAt': null,
   })
     .sort({ createdAt: -1, _id: -1 })
     .limit(MAX_RECOUNTED_MESSAGES)

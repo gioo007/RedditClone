@@ -213,6 +213,85 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     };
   }
 
+  if (normalizedMethod === 'POST' && pathname === '/auth/register/verify') {
+    return {
+      success: true,
+      data: {
+        user: currentUser,
+        token: 'mock-jwt-token-hivepost',
+      },
+    };
+  }
+
+  if (normalizedMethod === 'POST' && pathname === '/auth/google') {
+    return {
+      success: true,
+      data: {
+        user: currentUser,
+        token: 'mock-jwt-token-hivepost',
+      },
+    };
+  }
+
+  if (normalizedMethod === 'POST' && pathname === '/auth/google/complete') {
+    const username = (body?.username || currentUser.username).trim().toLowerCase();
+    currentUser = { ...currentUser, username };
+    return {
+      success: true,
+      data: {
+        user: currentUser,
+        token: 'mock-jwt-token-hivepost',
+      },
+    };
+  }
+
+  if (normalizedMethod === 'POST' && pathname === '/auth/forgot-password') {
+    return {
+      success: true,
+      data: {
+        message: 'If an account matches that email, a 6-digit verification code has been sent.',
+      },
+    };
+  }
+
+  if (normalizedMethod === 'POST' && pathname === '/auth/forgot-password/verify') {
+    return {
+      success: true,
+      data: { resetToken: 'mock-reset-token-hivepost' },
+    };
+  }
+
+  if (normalizedMethod === 'POST' && pathname === '/auth/forgot-password/reset') {
+    return {
+      success: true,
+      data: { reset: true },
+    };
+  }
+
+  if (normalizedMethod === 'POST' && pathname === '/auth/change-password/request') {
+    return {
+      success: true,
+      data: { maskedEmail: currentUser.email || 'user@hivepost.app' },
+    };
+  }
+
+  if (normalizedMethod === 'POST' && pathname === '/auth/change-password/verify') {
+    return {
+      success: true,
+      data: { resetToken: 'mock-change-pw-token-hivepost' },
+    };
+  }
+
+  if (normalizedMethod === 'POST' && pathname === '/auth/change-password/confirm') {
+    return {
+      success: true,
+      data: {
+        user: currentUser,
+        token: 'mock-jwt-token-hivepost',
+      },
+    };
+  }
+
   if (normalizedMethod === 'POST' && pathname === '/auth/refresh') {
     return {
       success: true,
@@ -628,7 +707,7 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
   const postVoteMatch = pathname.match(/^\/posts\/([^/]+)\/vote$/);
   if (postVoteMatch && normalizedMethod === 'PUT') {
     const post = postsState.find((p) => p._id === postVoteMatch[1]);
-    if (!post) mockNotFound('Post not found');
+    if (!post || post.isDeleted || post.isRemoved) mockNotFound('Post not found');
     return applyVoteMutation(post, 'Post', Number(body?.value ?? 0));
   }
 
@@ -788,8 +867,31 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
   const commentVoteMatch = pathname.match(/^\/comments\/([^/]+)\/vote$/);
   if (commentVoteMatch && normalizedMethod === 'PUT') {
     const comment = commentsState.find((c) => c._id === commentVoteMatch[1]);
-    if (!comment) mockNotFound('Comment not found');
+    if (!comment || comment.isDeleted || comment.isRemoved) mockNotFound('Comment not found');
     return applyVoteMutation(comment, 'Comment', Number(body?.value ?? 0));
+  }
+
+  if (normalizedMethod === 'POST' && pathname === '/feedback') {
+    const category = ['bug', 'feature', 'other'].includes(body?.category) ? body.category : 'other';
+    const subject = String(body?.subject || '').trim();
+    const message = String(body?.message || '').trim();
+    if (subject.length < 3 || message.length < 10) {
+      mockError('Please provide a valid subject and description.', 400, 'VALIDATION_ERROR');
+    }
+    return {
+      success: true,
+      data: {
+        _id: nextMockId(),
+        category,
+        subject,
+        message,
+        pageUrl: String(body?.pageUrl || '').slice(0, 500),
+        contactEmail: String(body?.contactEmail || '').trim(),
+        user: currentUser?._id || null,
+        status: 'open',
+        createdAt: new Date().toISOString(),
+      },
+    };
   }
 
   if (normalizedMethod === 'GET' && pathname === '/search') {

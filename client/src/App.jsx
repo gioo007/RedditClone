@@ -37,9 +37,9 @@ function AppRoutes() {
   return (
     <AppLayout>
       <Routes>
-        <Route path="/" element={<HomePage mode="home" />} />
-        <Route path="/popular" element={<HomePage mode="popular" />} />
-        <Route path="/saved" element={<HomePage mode="saved" />} />
+        <Route path="/" element={<HomePage key="home" mode="home" />} />
+        <Route path="/popular" element={<HomePage key="popular" mode="popular" />} />
+        <Route path="/saved" element={<HomePage key="saved" mode="saved" />} />
         <Route path="/explore" element={<ExplorePage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/submit" element={<SubmitPage />} />

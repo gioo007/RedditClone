@@ -46,12 +46,26 @@ export function mergeMessages(existing = [], incoming = []) {
   }
 
   const merged = [];
+  const editedBodies = new Map();
   for (const message of byId.values()) {
     const isOptimistic = Boolean(message.pending || message.failed);
     if (isOptimistic && realClientIds.has(message.clientId)) continue;
+    if (!message.deleted && (message.editedAt || message.edited)) {
+      editedBodies.set(String(message._id), message.body);
+    }
     merged.push(message);
   }
-  return merged.sort(compareMessages);
+  const synced =
+    editedBodies.size === 0
+      ? merged
+      : merged.map((message) => {
+          const replyId = message.replyTo?._id ? String(message.replyTo._id) : null;
+          if (!replyId || !editedBodies.has(replyId) || message.replyTo.deleted) return message;
+          const nextBody = editedBodies.get(replyId);
+          if (message.replyTo.body === nextBody) return message;
+          return { ...message, replyTo: { ...message.replyTo, body: nextBody } };
+        });
+  return synced.sort(compareMessages);
 }
 
 export function mergeLatestPage(

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/index.js';
 import { HiveLogoMark } from '../components/Icons.jsx';
@@ -61,6 +61,15 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [cooldown, setCooldown] = useState(0);
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -137,7 +146,10 @@ export default function ForgotPasswordPage() {
     try {
       await api.auth.resetForgotPassword(resetToken, password);
       setStep('done');
-      window.setTimeout(() => navigate('/login', { replace: true }), 1600);
+      redirectTimerRef.current = window.setTimeout(
+        () => navigate('/login', { replace: true }),
+        1600
+      );
     } catch (err) {
       setError(err?.message || 'Could not reset password. Please try again.');
     } finally {
@@ -256,11 +268,7 @@ export default function ForgotPasswordPage() {
               </p>
             )}
 
-            <button
-              className="auth-submit"
-              disabled={busy || code.length !== 6}
-              type="submit"
-            >
+            <button className="auth-submit" disabled={busy || code.length !== 6} type="submit">
               {busy ? (
                 <>
                   <span className="auth-spinner" aria-hidden="true" />

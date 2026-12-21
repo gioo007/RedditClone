@@ -75,14 +75,14 @@ function toGroupView(conversation, viewer) {
     return view;
   }
 
-  view.members = members.map(toUserView);
+  view.members = members.map(toUserView).filter(Boolean);
   view.unreadCount = readUnread(conversation, viewer);
   const lastMessage = toLastMessageView(last);
   if (lastMessage) {
     view.lastMessage = { ...lastMessage, senderUsername: last.sender?.username || '' };
   }
   if (idOf(conversation.owner) === viewer) {
-    view.invited = conversation.invites.map((invite) => toUserView(invite.user));
+    view.invited = conversation.invites.map((invite) => toUserView(invite.user)).filter(Boolean);
   }
   return view;
 }

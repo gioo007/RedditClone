@@ -22,6 +22,7 @@ async function authenticate(socket, next) {
     const token = socket.handshake.auth?.token;
     if (typeof token !== 'string' || !token) throw new Error('missing token');
     const payload = verifyAccessToken(token);
+    if (!mongoose.isValidObjectId(payload.sub)) throw new Error('invalid user id');
     const user = await User.findById(payload.sub).select('_id username');
     if (!user) throw new Error('unknown user');
     socket.data.userId = String(user._id);
@@ -96,13 +97,26 @@ async function useRedisAdapter(server, redisUrl) {
       c.status === 'ready' ? null : new Promise((resolve) => c.once('ready', resolve))
     )
   );
+  let timeoutId;
   const timeout = new Promise((_, reject) => {
-    setTimeout(
+    timeoutId = setTimeout(
       () => reject(new Error('Redis not reachable for the Socket.IO adapter')),
       REDIS_READY_TIMEOUT_MS
-    ).unref();
+    );
+    timeoutId.unref();
   });
-  await Promise.race([ready, timeout]);
+  try {
+    await Promise.race([ready, timeout]);
+  } catch (err) {
+    redisClients = [];
+    await Promise.all([
+      pubClient.quit().catch(() => pubClient.disconnect()),
+      subClient.quit().catch(() => subClient.disconnect()),
+    ]);
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
   server.adapter(
     createAdapter(pubClient, subClient, { requestsTimeout: ADAPTER_REQUESTS_TIMEOUT_MS })
   );
@@ -114,11 +128,11 @@ export async function initSocket(httpServer, { redisUrl = env.redisUrl } = {}) {
     cors: { origin: env.clientOrigins, credentials: true },
   });
   io.use(authenticate);
+  if (redisUrl) await useRedisAdapter(io, redisUrl);
   io.on('connection', (socket) => {
     socket.join(userRoom(socket.data.userId));
     handleTyping(socket);
   });
-  if (redisUrl) await useRedisAdapter(io, redisUrl);
   return io;
 }
 

@@ -94,13 +94,13 @@ export async function listCommentsByPost({ postId, sort = 'top', userId = null }
     targetIds: comments.map((c) => c._id),
   });
 
-  return comments.map((comment) =>
-    formatComment(comment, votesMap.get(String(comment._id)) || 0)
-  );
+  return comments.map((comment) => formatComment(comment, votesMap.get(String(comment._id)) || 0));
 }
 
 export async function createComment({ postId, userId, content, parentCommentId = null }) {
-  const post = await Post.findById(postId).select('_id author community isDeleted isRemoved').lean();
+  const post = await Post.findById(postId)
+    .select('_id author community isDeleted isRemoved')
+    .lean();
   if (!post) {
     throw ApiError.notFound('Post not found');
   }
@@ -188,38 +188,43 @@ export async function updateComment({ commentId, userId, content }) {
 }
 
 export async function deleteOwnComment({ commentId, userId }) {
-  const comment = await Comment.findById(commentId).populate('author', AUTHOR_SELECT);
-  if (!comment) {
+  const existing = await Comment.findById(commentId).select('author').lean();
+  if (!existing) {
     throw ApiError.notFound('Comment not found');
   }
-  if (String(comment.author?._id || comment.author) !== String(userId)) {
+  if (String(existing.author) !== String(userId)) {
     throw ApiError.forbidden('You can only delete your own comments');
   }
 
-  const wasActive = !comment.isDeleted && !comment.isRemoved;
-  if (!comment.isDeleted) {
-    comment.isDeleted = true;
-    await comment.save();
-    await withdrawNotifications({ commentId: comment._id });
+  const previous = await Comment.findOneAndUpdate(
+    { _id: commentId, isDeleted: false },
+    { $set: { isDeleted: true } },
+    { new: false }
+  ).select('post isRemoved');
+
+  if (previous) {
+    await withdrawNotifications({ commentId: previous._id });
+    if (!previous.isRemoved) {
+      await Post.updateOne(
+        { _id: previous.post, commentCount: { $gt: 0 } },
+        { $inc: { commentCount: -1 } }
+      );
+    }
   }
 
-  if (wasActive) {
-    await Post.updateOne(
-      { _id: comment.post, commentCount: { $gt: 0 } },
-      { $inc: { commentCount: -1 } }
-    );
-  }
-
+  const comment = await Comment.findById(commentId).populate('author', AUTHOR_SELECT);
   return formatComment(comment, 0);
 }
 
 export async function removeCommentAsModerator({ commentId, userId, reason = null }) {
-  const comment = await Comment.findById(commentId).populate('author', AUTHOR_SELECT);
-  if (!comment) {
+  const existing = await Comment.findById(commentId).select('community').lean();
+  if (!existing) {
     throw ApiError.notFound('Comment not found');
   }
 
-  const community = await Community.findById(comment.community).select('creator moderators').lean();
+  const community = await Community.findById(existing.community)
+    .select('creator moderators')
+    .lean();
   if (!community) {
     throw ApiError.notFound('Community not found');
   }
@@ -227,18 +232,28 @@ export async function removeCommentAsModerator({ commentId, userId, reason = nul
     throw ApiError.forbidden('Only community moderators can remove comments');
   }
 
-  const wasActive = !comment.isDeleted && !comment.isRemoved;
-  comment.isRemoved = true;
-  comment.removedBy = userId;
-  comment.removedReason = reason || null;
-  await comment.save();
-  await withdrawNotifications({ commentId: comment._id });
+  const previous = await Comment.findOneAndUpdate(
+    { _id: commentId, isRemoved: false },
+    { $set: { isRemoved: true, removedBy: userId, removedReason: reason || null } },
+    { new: false }
+  ).select('post isDeleted');
 
-  if (wasActive) {
-    await Post.updateOne(
-      { _id: comment.post, commentCount: { $gt: 0 } },
-      { $inc: { commentCount: -1 } }
-    );
+  let comment;
+  if (previous) {
+    await withdrawNotifications({ commentId: previous._id });
+    if (!previous.isDeleted) {
+      await Post.updateOne(
+        { _id: previous.post, commentCount: { $gt: 0 } },
+        { $inc: { commentCount: -1 } }
+      );
+    }
+    comment = await Comment.findById(commentId).populate('author', AUTHOR_SELECT);
+  } else {
+    comment = await Comment.findByIdAndUpdate(
+      commentId,
+      { $set: { removedBy: userId, removedReason: reason || null } },
+      { new: true }
+    ).populate('author', AUTHOR_SELECT);
   }
 
   return formatComment(comment, 0);

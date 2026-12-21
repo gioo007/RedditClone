@@ -1003,5 +1003,26 @@ describe('Chat: replies and reactions', () => {
       { emoji: '👍' }
     );
     assert.equal(afterDelete.status, 400);
+
+    // Replying to a deleted message is rejected (H10)
+    const replyToDeleted = await api('POST', `/chat/conversations/${id}/messages`, bob, {
+      body: 'Trying to reply',
+      replyTo: sent._id,
+      clientId: cid(),
+    });
+    assert.equal(replyToDeleted.status, 400);
+  });
+
+  it('accepting an ignored request returns 400 without marking messages seen (H7)', async () => {
+    const alice = await makeUser('alice');
+    const bob = await makeUser('bob');
+    const id = await pendingChat(alice, bob);
+    await api('POST', `/chat/conversations/${id}/ignore`, bob);
+
+    const acceptRes = await api('POST', `/chat/conversations/${id}/accept`, bob);
+    assert.equal(acceptRes.status, 400);
+
+    const msgs = await api('GET', `/chat/conversations/${id}/messages`, alice);
+    assert.equal(msgs.body.data[0].receipt, 'sent');
   });
 });

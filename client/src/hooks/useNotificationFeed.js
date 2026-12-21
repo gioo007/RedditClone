@@ -12,6 +12,7 @@ export function useNotificationFeed(userId) {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const requestRef = useRef(0);
   const loadingRef = useRef(false);
+  const loadingOlderRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -36,6 +37,8 @@ export function useNotificationFeed(userId) {
   useEffect(() => {
     requestRef.current += 1;
     loadingRef.current = false;
+    loadingOlderRef.current = false;
+    setLoadingOlder(false);
     setFeed(EMPTY);
   }, [userId]);
 
@@ -78,8 +81,9 @@ export function useNotificationFeed(userId) {
 
   const { nextCursor } = feed;
   const loadOlderNotifications = useCallback(async () => {
-    if (!nextCursor) return;
+    if (!nextCursor || loadingOlderRef.current) return;
     const request = requestRef.current;
+    loadingOlderRef.current = true;
     setLoadingOlder(true);
     try {
       const res = await api.notifications.list({ limit: PAGE_SIZE, cursor: nextCursor });
@@ -88,7 +92,10 @@ export function useNotificationFeed(userId) {
     } catch {
       return;
     } finally {
-      setLoadingOlder(false);
+      if (request === requestRef.current) {
+        loadingOlderRef.current = false;
+        setLoadingOlder(false);
+      }
     }
   }, [nextCursor]);
 

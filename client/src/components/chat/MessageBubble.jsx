@@ -109,14 +109,12 @@ function BubbleMenu({
       if (!menuRef.current?.contains(event.target)) onClose();
     }
     window.addEventListener('keydown', handleKey);
-    window.addEventListener('mousedown', handlePointer);
-    window.addEventListener('touchstart', handlePointer, { passive: true });
+    window.addEventListener('pointerdown', handlePointer);
     window.addEventListener('resize', onClose);
     window.addEventListener('scroll', onClose, true);
     return () => {
       window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('mousedown', handlePointer);
-      window.removeEventListener('touchstart', handlePointer);
+      window.removeEventListener('pointerdown', handlePointer);
       window.removeEventListener('resize', onClose);
       window.removeEventListener('scroll', onClose, true);
     };
@@ -222,7 +220,7 @@ function BubbleMenu({
   );
 }
 
-function ReactionPickerPopover({ own, myEmoji, onSelect, onClose }) {
+function ReactionPickerPopover({ triggerRef, rect, myEmoji, onSelect, onClose }) {
   const pickerRef = useRef(null);
 
   useEffect(() => {
@@ -230,24 +228,43 @@ function ReactionPickerPopover({ own, myEmoji, onSelect, onClose }) {
       if (event.key === 'Escape') onClose();
     }
     function handlePointer(event) {
-      if (!pickerRef.current?.contains(event.target)) onClose();
+      if (
+        !pickerRef.current?.contains(event.target) &&
+        !triggerRef?.current?.contains(event.target)
+      ) {
+        onClose();
+      }
     }
     window.addEventListener('keydown', handleKey);
-    window.addEventListener('mousedown', handlePointer);
+    window.addEventListener('pointerdown', handlePointer);
+    window.addEventListener('resize', onClose);
+    window.addEventListener('scroll', onClose, true);
     return () => {
       window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('mousedown', handlePointer);
+      window.removeEventListener('pointerdown', handlePointer);
+      window.removeEventListener('resize', onClose);
+      window.removeEventListener('scroll', onClose, true);
     };
-  }, [onClose]);
+  }, [onClose, triggerRef]);
+
+  const pickerWidth = 224;
+  const pickerHeight = 40;
+  const anchorLeft = rect ? rect.left + rect.width / 2 - pickerWidth / 2 : 8;
+  const left = Math.max(8, Math.min(anchorLeft, window.innerWidth - pickerWidth - 8));
+  const aboveTop = rect ? rect.top - pickerHeight - 6 : 8;
+  const belowTop = rect ? rect.bottom + 6 : 8;
+  const top =
+    aboveTop >= 8
+      ? aboveTop
+      : Math.max(8, Math.min(belowTop, window.innerHeight - pickerHeight - 8));
 
   return (
     <div
       ref={pickerRef}
       role="group"
       aria-label="Choose a reaction"
-      className={`absolute bottom-full z-40 mb-1.5 flex items-center gap-0.5 rounded-full border border-hive-border bg-hive-elevated px-1.5 py-1 shadow-hivePop ${
-        own ? 'right-0' : 'left-0'
-      }`}
+      style={{ left, top }}
+      className="fixed z-50 flex items-center gap-0.5 rounded-full border border-hive-border bg-hive-elevated px-1.5 py-1 shadow-hivePop"
     >
       {CHAT_REACTIONS.map((emoji) => {
         const active = myEmoji === emoji;
@@ -350,12 +367,24 @@ export default function MessageBubble({
   onJumpToMessage,
 }) {
   const [menu, setMenu] = useState(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerPos, setPickerPos] = useState(null);
   const [editing, setEditing] = useState(false);
+  const pickerTriggerRef = useRef(null);
   const longPressTimerRef = useRef(null);
   const longPressOriginRef = useRef(null);
+  const longPressFiredRef = useRef(false);
 
   useEffect(() => () => clearTimeout(longPressTimerRef.current), []);
+
+  useEffect(() => {
+    if (message.deleted) {
+      setEditing(false);
+      setMenu(null);
+      setPickerPos(null);
+    }
+  }, [message.deleted]);
+
+  const pickerOpen = Boolean(pickerPos);
 
   const status = message.failed ? 'failed' : message.pending ? 'pending' : 'sent';
   const isActionable = status === 'sent' && !message.deleted;
@@ -369,7 +398,7 @@ export default function MessageBubble({
   const myEmoji = myReaction?.emoji || null;
 
   function openMenuAt(x, y) {
-    setPickerOpen(false);
+    setPickerPos(null);
     setMenu({ x, y });
   }
 
@@ -381,11 +410,21 @@ export default function MessageBubble({
 
   function handlePointerDown(event) {
     if (!hasAnyMenu || event.pointerType !== 'touch') return;
+    longPressFiredRef.current = false;
     longPressOriginRef.current = { x: event.clientX, y: event.clientY };
     clearTimeout(longPressTimerRef.current);
     longPressTimerRef.current = window.setTimeout(() => {
+      longPressFiredRef.current = true;
       openMenuAt(event.clientX, event.clientY);
     }, LONG_PRESS_MS);
+  }
+
+  function handleClickCapture(event) {
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }
   }
 
   function handlePointerMove(event) {
@@ -420,7 +459,9 @@ export default function MessageBubble({
         own ? 'justify-end' : 'justify-start'
       } ${highlighted ? 'bg-hive-nectar/65 px-1.5 py-1 -mx-1.5' : ''}`}
     >
-      <div className={`flex max-w-[82%] flex-col sm:max-w-[76%] ${own ? 'items-end' : 'items-start'}`}>
+      <div
+        className={`flex max-w-[82%] flex-col sm:max-w-[76%] ${own ? 'items-end' : 'items-start'}`}
+      >
         {senderName && (
           <Link
             to={`/u/${senderName}`}
@@ -429,7 +470,11 @@ export default function MessageBubble({
             u/{senderName}
           </Link>
         )}
-        {editing ? (
+        {message.deleted ? (
+          <div className="rounded-2xl border border-dashed border-hive-border px-3.5 py-2 text-sm italic text-hive-muted">
+            This message was deleted
+          </div>
+        ) : editing ? (
           <BubbleEditor
             initial={message.body}
             onCancel={() => setEditing(false)}
@@ -439,10 +484,6 @@ export default function MessageBubble({
               return saved;
             }}
           />
-        ) : message.deleted ? (
-          <div className="rounded-2xl border border-dashed border-hive-border px-3.5 py-2 text-sm italic text-hive-muted">
-            This message was deleted
-          </div>
         ) : (
           <div
             className={`relative flex items-center gap-1.5 ${
@@ -455,6 +496,7 @@ export default function MessageBubble({
               onPointerMove={handlePointerMove}
               onPointerUp={cancelLongPress}
               onPointerCancel={cancelLongPress}
+              onClickCapture={handleClickCapture}
               className={`min-w-0 whitespace-pre-wrap break-words rounded-2xl text-sm leading-relaxed [overflow-wrap:anywhere] ${
                 message.image ? 'p-1.5' : 'px-3.5 py-2'
               } ${
@@ -511,19 +553,24 @@ export default function MessageBubble({
               >
                 {pickerOpen && canReact && (
                   <ReactionPickerPopover
-                    own={own}
+                    triggerRef={pickerTriggerRef}
+                    rect={pickerPos}
                     myEmoji={myEmoji}
                     onSelect={(emoji) => onReact(message, emoji)}
-                    onClose={() => setPickerOpen(false)}
+                    onClose={() => setPickerPos(null)}
                   />
                 )}
 
                 {canReact && (
                   <button
+                    ref={pickerTriggerRef}
                     type="button"
                     aria-label="React to message"
                     aria-expanded={pickerOpen}
-                    onClick={() => setPickerOpen((open) => !open)}
+                    onClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      setPickerPos((current) => (current ? null : rect));
+                    }}
                     className="flex h-7 w-7 items-center justify-center rounded-full text-hive-muted transition hover:bg-hive-recessed hover:text-hive-ink active:scale-95"
                   >
                     <SmilePlusIcon className="h-3.5 w-3.5" />
@@ -611,7 +658,7 @@ export default function MessageBubble({
         </div>
       </div>
 
-      {menu && (
+      {menu && isActionable && (
         <BubbleMenu
           x={menu.x}
           y={menu.y}

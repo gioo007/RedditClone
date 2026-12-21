@@ -127,7 +127,11 @@ export default function ConversationList({
             return (
               <Link
                 key={conversation._id}
-                to={`/chat/${conversation._id}`}
+                to={
+                  tab === 'requests'
+                    ? `/chat/${conversation._id}?tab=requests`
+                    : `/chat/${conversation._id}`
+                }
                 className={`flex items-center gap-3 px-3 py-3 transition hover:bg-hive-nectarSoft ${
                   active ? 'bg-hive-nectarSoft' : ''
                 }`}

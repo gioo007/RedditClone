@@ -14,6 +14,15 @@ export function resetMailSender() {
   customMailSender = null;
 }
 
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function getTransporter() {
   const key = `${env.smtpHost}:${env.smtpPort}:${env.smtpSecure}:${env.smtpUser}:${env.smtpPass}`;
   if (cachedTransport && cachedTransportKey === key) {
@@ -24,6 +33,9 @@ function getTransporter() {
     host: env.smtpHost,
     port: env.smtpPort,
     secure: env.smtpSecure,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     ...(env.smtpUser
       ? {
           auth: {
@@ -92,7 +104,7 @@ export async function sendPasswordCodeEmail({ to, username, code, purpose }) {
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #1f170e; background: #fffdf8; border: 1px solid #e7dbc5; border-radius: 16px;">
       <h2 style="margin: 0 0 12px; font-size: 20px; color: #1f170e;">Hive<span style="color: #e07a00;">Post</span></h2>
       <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: #5c4b37;">
-        Hi <strong>u/${username}</strong>, use the 6-digit verification code below to ${actionLabel}:
+        Hi <strong>u/${escapeHtml(username)}</strong>, use the 6-digit verification code below to ${actionLabel}:
       </p>
       <div style="margin: 20px 0; padding: 16px; text-align: center; background: #fff3d6; border: 1px solid #f59e0b; border-radius: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #1f170e;">
         ${spacedCode}

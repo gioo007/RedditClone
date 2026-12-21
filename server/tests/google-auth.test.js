@@ -9,10 +9,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { RefreshToken, User } from '../src/models/index.js';
-import {
-  resetGoogleTokenVerifier,
-  setGoogleTokenVerifier,
-} from '../src/services/auth.service.js';
+import { resetGoogleTokenVerifier, setGoogleTokenVerifier } from '../src/services/auth.service.js';
 
 describe('Google Sign-In (auto-link verified email & handle onboarding)', () => {
   let replSet;
@@ -172,6 +169,12 @@ describe('Google Sign-In (auto-link verified email & handle onboarding)', () => 
     assert.equal(conflictBody.error.details?.[0]?.field, 'username');
 
     // Available username completes signup (201)
+    // Pending signup token must NOT work as an access token (C1)
+    const pendingAsBearer = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${initBody.data.pendingToken}` },
+    });
+    assert.equal(pendingAsBearer.status, 401);
+
     const completeRes = await fetch(`${baseUrl}/api/auth/google/complete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

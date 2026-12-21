@@ -99,14 +99,27 @@ function isBlockedIpv6(rawIp) {
   const isLoopback = groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1;
   if (isLoopback) return true; // ::1
 
-  // IPv4-mapped IPv6 (::ffff:a.b.c.d) or IPv4-compatible (::a.b.c.d)
+  // IPv4-compatible IPv6 (::a.b.c.d)
+  if (groups.slice(0, 6).every((g) => g === 0)) return true;
+
+  // IPv4-mapped IPv6 (::ffff:a.b.c.d) and IPv4-translated (::ffff:0:a.b.c.d)
+  const embeddedIpv4 = (hi, lo) =>
+    `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
   const isV4Mapped = groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff;
-  if (isV4Mapped) {
-    const ipv4 = `${(groups[6] >> 8) & 0xff}.${groups[6] & 0xff}.${(groups[7] >> 8) & 0xff}.${groups[7] & 0xff}`;
-    return isBlockedIpv4(ipv4);
+  const isV4Translated =
+    groups.slice(0, 4).every((g) => g === 0) && groups[4] === 0xffff && groups[5] === 0;
+  if (isV4Mapped || isV4Translated) {
+    return isBlockedIpv4(embeddedIpv4(groups[6], groups[7]));
   }
 
   const first = groups[0];
+  if (first === 0x0064 && groups[1] === 0xff9b && groups.slice(2, 6).every((g) => g === 0)) {
+    return isBlockedIpv4(embeddedIpv4(groups[6], groups[7])); // NAT64 64:ff9b::/96
+  }
+  if (first === 0x0064 && groups[1] === 0xff9b && groups[2] === 1) return true; // 64:ff9b:1::/48
+  if (first === 0x2002) return isBlockedIpv4(embeddedIpv4(groups[1], groups[2])); // 6to4 2002::/16
+  if (first === 0x2001 && groups[1] === 0x0000) return true; // Teredo 2001::/32
+  if (first === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) return true; // 100::/64
   if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 Unique local
   if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 Link-local
   if ((first & 0xffc0) === 0xfec0) return true; // fec0::/10 Site-local (deprecated)
@@ -285,8 +298,14 @@ export async function fetchImageInlineData(
 
   let currentUrl = cleanUrl;
   let response = null;
+  const deadline = Date.now() + IMAGE_FETCH_TIMEOUT_MS;
 
   for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop += 1) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      return null;
+    }
+
     const safeUrl = await assertSafeExternalUrl(currentUrl, lookupImpl);
     if (!safeUrl) {
       return null;
@@ -300,7 +319,7 @@ export async function fetchImageInlineData(
           'User-Agent': 'HivePost-AISummarizer/1.0',
         },
         redirect: 'manual',
-        signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(remainingMs),
       });
     } catch {
       return null;
@@ -308,6 +327,7 @@ export async function fetchImageInlineData(
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers?.get?.('location');
+      await response.body?.cancel?.().catch(() => {});
       if (!location || hop === MAX_IMAGE_REDIRECTS) {
         return null;
       }
@@ -323,6 +343,7 @@ export async function fetchImageInlineData(
   }
 
   if (!response || !response.ok) {
+    await response?.body?.cancel?.().catch(() => {});
     return null;
   }
 

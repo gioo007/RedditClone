@@ -19,7 +19,8 @@ export default function PeoplePicker({ label, selected, onChange, hiddenIds = []
   const options = ready
     ? rankPeople(results.users, query, [...hiddenIds, ...selected.map((user) => user._id)])
     : [];
-  const active = options[activeIndex];
+  const safeIndex = options.length > 0 ? Math.min(activeIndex, options.length - 1) : -1;
+  const active = safeIndex >= 0 ? options[safeIndex] : undefined;
 
   useEffect(() => {
     setActiveIndex(0);
@@ -78,7 +79,10 @@ export default function PeoplePicker({ label, selected, onChange, hiddenIds = []
       event.preventDefault();
       if (options.length === 0) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      setActiveIndex((index) => (index + step + options.length) % options.length);
+      setActiveIndex((index) => {
+        const current = Math.min(index, options.length - 1);
+        return (current + step + options.length) % options.length;
+      });
     }
   }
 
@@ -146,16 +150,16 @@ export default function PeoplePicker({ label, selected, onChange, hiddenIds = []
           {options.map((user, index) => (
             <li
               key={user._id}
-              ref={index === activeIndex ? activeRef : null}
+              ref={index === safeIndex ? activeRef : null}
               id={`${id}-${user._id}`}
               role="option"
-              aria-selected={index === activeIndex}
+              aria-selected={index === safeIndex}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 if (!disabled) add(user);
               }}
               className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-hive-recessed ${
-                index === activeIndex ? 'bg-hive-recessed' : ''
+                index === safeIndex ? 'bg-hive-recessed' : ''
               }`}
             >
               <HexAvatar name={user.displayName || user.username} src={user.avatarUrl} />

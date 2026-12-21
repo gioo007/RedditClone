@@ -9,10 +9,6 @@ import './auth.css';
 const SUCCESS_DISPLAY_MS = 1400;
 const SUCCESS_DELAY_MS = 650;
 
-function delay(milliseconds) {
-  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
-}
-
 function createSuccessTone() {
   if (typeof window === 'undefined' || !window.AudioContext) return null;
 
@@ -255,15 +251,45 @@ export default function AuthPage({ mode }) {
     return errors;
   }
 
+  const mountedRef = useRef(true);
+  const timersRef = useRef(new Set());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const timers = timersRef.current;
+    return () => {
+      mountedRef.current = false;
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
+      try {
+        successTone.current?.close?.();
+      } catch {
+        // Ignore audio cleanup errors
+      }
+    };
+  }, []);
+
+  function trackedDelay(milliseconds) {
+    return new Promise((resolve) => {
+      const id = window.setTimeout(() => {
+        timersRef.current.delete(id);
+        resolve();
+      }, milliseconds);
+      timersRef.current.add(id);
+    });
+  }
+
   async function finishSuccess() {
-    await delay(SUCCESS_DELAY_MS);
+    await trackedDelay(SUCCESS_DELAY_MS);
+    if (!mountedRef.current) return;
     setStatus('success');
     try {
       successTone.current?.();
     } catch {
       // Audio is decorative; never fail auth over audio context issues.
     }
-    await delay(SUCCESS_DISPLAY_MS);
+    await trackedDelay(SUCCESS_DISPLAY_MS);
+    if (!mountedRef.current) return;
     navigate('/', { replace: true });
   }
 
@@ -638,120 +664,120 @@ export default function AuthPage({ mode }) {
           </form>
         ) : (
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          {isSignup ? (
-            <>
+            {isSignup ? (
+              <>
+                <AuthField
+                  autoComplete="username"
+                  error={fieldErrors.username}
+                  icon="user"
+                  label="Username"
+                  maxLength={30}
+                  minLength={3}
+                  name="username"
+                  onChange={updateField}
+                  placeholder="Username"
+                  value={values.username}
+                />
+                <AuthField
+                  autoComplete="email"
+                  error={fieldErrors.email}
+                  icon="email"
+                  label="Email"
+                  maxLength={254}
+                  name="email"
+                  onChange={updateField}
+                  placeholder="Email"
+                  type="email"
+                  value={values.email}
+                />
+              </>
+            ) : (
               <AuthField
                 autoComplete="username"
-                error={fieldErrors.username}
-                icon="user"
-                label="Username"
-                maxLength={30}
-                minLength={3}
-                name="username"
-                onChange={updateField}
-                placeholder="Username"
-                value={values.username}
-              />
-              <AuthField
-                autoComplete="email"
-                error={fieldErrors.email}
+                error={fieldErrors.identifier}
                 icon="email"
-                label="Email"
-                maxLength={254}
-                name="email"
+                label="Email or username"
+                name="identifier"
                 onChange={updateField}
-                placeholder="Email"
-                type="email"
-                value={values.email}
+                placeholder="Email or username"
+                value={values.identifier}
               />
-            </>
-          ) : (
-            <AuthField
-              autoComplete="username"
-              error={fieldErrors.identifier}
-              icon="email"
-              label="Email or username"
-              name="identifier"
-              onChange={updateField}
-              placeholder="Email or username"
-              value={values.identifier}
-            />
-          )}
-
-          <AuthField
-            autoComplete={isSignup ? 'new-password' : 'current-password'}
-            error={fieldErrors.password}
-            hint={
-              isSignup &&
-              values.password.length > 0 &&
-              Array.from(values.password).length < 12 &&
-              `Enter ${12 - Array.from(values.password).length} more characters.`
-            }
-            icon="password"
-            label="Password"
-            maxLength={isSignup ? 128 : 1024}
-            minLength={isSignup ? 12 : undefined}
-            name="password"
-            onChange={updateField}
-            placeholder="Password"
-            type="password"
-            value={values.password}
-          />
-
-          {isSignup && (
-            <AuthField
-              autoComplete="new-password"
-              error={fieldErrors.confirmPassword}
-              icon="password"
-              label="Confirm password"
-              name="confirmPassword"
-              onChange={updateField}
-              placeholder="Confirm password"
-              type="password"
-              value={values.confirmPassword}
-            />
-          )}
-
-          {!isSignup && (
-            <div className="auth-form-options">
-              <Link className="auth-text-button" to="/forgot-password">
-                Forgot password?
-              </Link>
-            </div>
-          )}
-
-          {errorMessage && (
-            <p className="auth-error-banner" role="alert">
-              {errorMessage}
-            </p>
-          )}
-
-          <button
-            className={`auth-submit${status === 'success' ? ' auth-submit-success' : ''}`}
-            disabled={status === 'loading' || status === 'success'}
-            type="submit"
-            aria-live="polite"
-            aria-busy={status === 'loading'}
-          >
-            {status === 'loading' ? (
-              <>
-                <span className="auth-spinner" aria-hidden="true" />
-                <span>{isSignup ? 'Creating account' : 'Signing in'}</span>
-              </>
-            ) : status === 'success' ? (
-              <>
-                <span className="auth-checkmark">
-                  <SuccessMark />
-                </span>
-                <span>{isSignup ? 'Welcome to the hive' : 'Signed in'}</span>
-              </>
-            ) : isSignup ? (
-              'Create Account'
-            ) : (
-              'Sign In'
             )}
-          </button>
-        </form>
+
+            <AuthField
+              autoComplete={isSignup ? 'new-password' : 'current-password'}
+              error={fieldErrors.password}
+              hint={
+                isSignup &&
+                values.password.length > 0 &&
+                Array.from(values.password).length < 12 &&
+                `Enter ${12 - Array.from(values.password).length} more characters.`
+              }
+              icon="password"
+              label="Password"
+              maxLength={isSignup ? 128 : 1024}
+              minLength={isSignup ? 12 : undefined}
+              name="password"
+              onChange={updateField}
+              placeholder="Password"
+              type="password"
+              value={values.password}
+            />
+
+            {isSignup && (
+              <AuthField
+                autoComplete="new-password"
+                error={fieldErrors.confirmPassword}
+                icon="password"
+                label="Confirm password"
+                name="confirmPassword"
+                onChange={updateField}
+                placeholder="Confirm password"
+                type="password"
+                value={values.confirmPassword}
+              />
+            )}
+
+            {!isSignup && (
+              <div className="auth-form-options">
+                <Link className="auth-text-button" to="/forgot-password">
+                  Forgot password?
+                </Link>
+              </div>
+            )}
+
+            {errorMessage && (
+              <p className="auth-error-banner" role="alert">
+                {errorMessage}
+              </p>
+            )}
+
+            <button
+              className={`auth-submit${status === 'success' ? ' auth-submit-success' : ''}`}
+              disabled={status === 'loading' || status === 'success'}
+              type="submit"
+              aria-live="polite"
+              aria-busy={status === 'loading'}
+            >
+              {status === 'loading' ? (
+                <>
+                  <span className="auth-spinner" aria-hidden="true" />
+                  <span>{isSignup ? 'Creating account' : 'Signing in'}</span>
+                </>
+              ) : status === 'success' ? (
+                <>
+                  <span className="auth-checkmark">
+                    <SuccessMark />
+                  </span>
+                  <span>{isSignup ? 'Welcome to the hive' : 'Signed in'}</span>
+                </>
+              ) : isSignup ? (
+                'Create Account'
+              ) : (
+                'Sign In'
+              )}
+            </button>
+          </form>
         )}
 
         {!googlePending && (

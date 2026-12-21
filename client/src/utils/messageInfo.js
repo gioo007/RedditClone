@@ -26,7 +26,7 @@ export function messageInfoRows(info, format = formatInfoTime) {
   ];
 }
 
-export function groupInfoSections(recipients, format = formatInfoTime) {
+export function groupInfoSections(recipients = [], format = formatInfoTime) {
   const sections = [
     { id: 'seen', label: 'Seen', people: [] },
     { id: 'delivered', label: 'Delivered', people: [] },
@@ -34,6 +34,7 @@ export function groupInfoSections(recipients, format = formatInfoTime) {
   ];
   const [seen, delivered, waiting] = sections;
   for (const { user, deliveredAt, readAt } of recipients) {
+    if (!user) continue;
     const lines = [];
     if (readAt) lines.push({ label: 'Seen', value: format(readAt) });
     if (deliveredAt) lines.push({ label: 'Delivered', value: format(deliveredAt) });

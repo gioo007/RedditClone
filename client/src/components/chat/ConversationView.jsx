@@ -71,11 +71,14 @@ export default function ConversationView({ conversationId }) {
   const typingTimersRef = useRef(new Map());
   const steppingOutRef = useRef(false);
   const highlightTimerRef = useRef(null);
+  const pendingReadRef = useRef(false);
+  const reactionQueueRef = useRef(new Map());
 
   useEffect(() => () => clearTimeout(highlightTimerRef.current), []);
   useEffect(() => {
     setReplyingTo(null);
     setHighlightedId(null);
+    pendingReadRef.current = false;
   }, [conversationId]);
 
   const typingNotifier = useMemo(
@@ -134,32 +137,29 @@ export default function ConversationView({ conversationId }) {
     }
   }, [conversationId]);
 
-  useEffect(() => {
-    let active = true;
-    const firstLoad = loadedIdRef.current !== conversationId;
-    if (firstLoad) {
-      setConversation(null);
-      setMessages([]);
-      setOlderCursor(null);
-      setError(null);
-      setLoading(true);
-      nearBottomRef.current = true;
-      hasPageRef.current = false;
-    }
+  const prevInvitedRef = useRef({ conversationId: null, invited: false });
 
-    async function load() {
-      const convRes = await api.chat.getConversation(conversationId);
-      const unanswered = isGroup(convRes.data) && convRes.data.status === 'pending';
-      if (active && !unanswered) setConversation(convRes.data);
-      const msgRes = unanswered
-        ? { data: [] }
-        : await api.chat.listMessages(conversationId, { limit: PAGE_SIZE });
-      return [convRes, msgRes, unanswered];
-    }
+  const loadConversation = useCallback(
+    async (isActive) => {
+      const firstLoad = loadedIdRef.current !== conversationId;
+      if (firstLoad) {
+        setConversation(null);
+        setMessages([]);
+        setOlderCursor(null);
+        setError(null);
+        setLoading(true);
+        nearBottomRef.current = true;
+        hasPageRef.current = false;
+      }
 
-    load()
-      .then(([convRes, msgRes, unanswered]) => {
-        if (!active) return;
+      try {
+        const convRes = await api.chat.getConversation(conversationId);
+        const unanswered = isGroup(convRes.data) && convRes.data.status === 'pending';
+        if (isActive() && !unanswered) setConversation(convRes.data);
+        const msgRes = unanswered
+          ? { data: [] }
+          : await api.chat.listMessages(conversationId, { limit: PAGE_SIZE });
+        if (!isActive()) return;
         loadedIdRef.current = conversationId;
         if (unanswered) setConversation(convRes.data);
         const page = msgRes.data || [];
@@ -178,25 +178,81 @@ export default function ConversationView({ conversationId }) {
         }
         hasPageRef.current = !unanswered;
         if (convRes.data?.unreadCount > 0) markRead();
-      })
-      .catch((err) => {
-        if (active) setError(err);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      } catch (err) {
+        if (isActive()) setError(err);
+      } finally {
+        if (isActive()) setLoading(false);
+      }
+    },
+    [conversationId, markRead]
+  );
 
+  useEffect(() => {
+    let active = true;
+    loadConversation(() => active);
     return () => {
       active = false;
     };
-  }, [conversationId, connectionEpoch, invited, markRead]);
+  }, [loadConversation, connectionEpoch]);
+
+  useEffect(() => {
+    const prev = prevInvitedRef.current;
+    prevInvitedRef.current = { conversationId, invited };
+    if (prev.conversationId === conversationId && prev.invited && !invited) {
+      let active = true;
+      api.chat
+        .listMessages(conversationId, { limit: PAGE_SIZE })
+        .then((msgRes) => {
+          if (!active) return;
+          const page = msgRes.data || [];
+          const nextCursor = msgRes.pagination?.nextCursor || null;
+          const result = mergeLatestPage(messagesRef.current, page, {
+            nextCursor,
+            olderCursor: olderCursorRef.current,
+            firstPage: !hasPageRef.current,
+          });
+          setMessages(result.messages);
+          setOlderCursor(result.olderCursor);
+          hasPageRef.current = true;
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
+    return undefined;
+  }, [conversationId, invited]);
+
+  useEffect(() => {
+    function flushPendingRead() {
+      if (!pendingReadRef.current) return;
+      if (document.visibilityState === 'visible' && document.hasFocus()) {
+        pendingReadRef.current = false;
+        markRead();
+      }
+    }
+    window.addEventListener('focus', flushPendingRead);
+    document.addEventListener('visibilitychange', flushPendingRead);
+    return () => {
+      window.removeEventListener('focus', flushPendingRead);
+      document.removeEventListener('visibilitychange', flushPendingRead);
+    };
+  }, [markRead]);
 
   useChatEvent('chat:message', (payload) => {
     if (payload?.conversationId !== conversationId || !payload.message) return;
     setMessages((prev) => mergeMessages(prev, [payload.message]));
     if (payload.message.sender !== meId) {
       stopTyping(payload.message.senderUser ? payload.message.sender : DIRECT_TYPIST);
-      markRead();
+      const isViewing =
+        typeof document === 'undefined' ||
+        (document.visibilityState === 'visible' && document.hasFocus());
+      if (isViewing) {
+        pendingReadRef.current = false;
+        markRead();
+      } else {
+        pendingReadRef.current = true;
+      }
     }
   });
 
@@ -298,23 +354,34 @@ export default function ConversationView({ conversationId }) {
     }
   }
 
-  async function reactToMessage(message, emoji) {
-    const previous = messagesRef.current;
-    setMessages((prev) => applyOptimisticReaction(prev, message._id, meId, emoji));
-    try {
-      const res = await api.chat.react(conversationId, message._id, emoji);
-      if (res?.data?.message) {
-        setMessages((prev) => mergeMessages(prev, [res.data.message]));
-      }
-    } catch (err) {
-      setMessages(previous);
-      pushToast(
-        err?.statusCode === 429
-          ? 'You are reacting too fast. Wait a moment.'
-          : 'Couldn’t update your reaction. Please try again.',
-        'danger'
-      );
-    }
+  function reactToMessage(message, emoji) {
+    const msgId = message._id;
+    const prevQueue = reactionQueueRef.current.get(msgId) || Promise.resolve();
+    const currentMsg = messagesRef.current.find((m) => m._id === msgId) || message;
+    const previousEmoji =
+      (currentMsg.reactions || []).find((r) => String(r.user) === meId)?.emoji ?? null;
+    setMessages((prev) => applyOptimisticReaction(prev, msgId, meId, emoji));
+
+    const next = prevQueue
+      .catch(() => {})
+      .then(async () => {
+        try {
+          const res = await api.chat.react(conversationId, msgId, emoji);
+          if (res?.data?.message) {
+            setMessages((prev) => mergeMessages(prev, [res.data.message]));
+          }
+        } catch (err) {
+          setMessages((prev) => applyOptimisticReaction(prev, msgId, meId, previousEmoji));
+          pushToast(
+            err?.statusCode === 429
+              ? 'You are reacting too fast. Wait a moment.'
+              : 'Couldn’t update your reaction. Please try again.',
+            'danger'
+          );
+        }
+      });
+    reactionQueueRef.current.set(msgId, next);
+    return next;
   }
 
   function jumpToMessage(targetId) {
@@ -567,9 +634,7 @@ export default function ConversationView({ conversationId }) {
         disabled={!canSend}
         allowImages
         replyingTo={replyingTo}
-        replyAuthorLabel={
-          replyingTo ? replyAuthorFor(replyingTo.sender, { composer: true }) : ''
-        }
+        replyAuthorLabel={replyingTo ? replyAuthorFor(replyingTo.sender, { composer: true }) : ''}
         onCancelReply={() => setReplyingTo(null)}
         onSend={(text, picture) => {
           const target = replyingTo;

@@ -69,18 +69,34 @@ function buildUrl(path, params) {
   return url.toString();
 }
 
+const NO_REFRESH_AUTH_PATHS = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/register/verify',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/google',
+  '/auth/google/complete',
+  '/auth/forgot-password',
+  '/auth/forgot-password/verify',
+  '/auth/forgot-password/reset',
+]);
+
 function isAuthEndpoint(path) {
-  const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  return cleanPath === '/auth' || cleanPath.startsWith('/auth/');
+  const cleanPath = (path.startsWith('/') ? path : `/${path}`).split('?')[0];
+  return NO_REFRESH_AUTH_PATHS.has(cleanPath);
 }
 
 function toApiError(statusCode, payload) {
   const apiErr = payload?.error || {};
-  return new ApiClientError(apiErr.message || `Request failed with status ${statusCode}`, {
-    statusCode,
-    code: apiErr.code || 'INTERNAL_ERROR',
-    details: apiErr.details || [],
-  });
+  return new ApiClientError(
+    apiErr.message || payload?.message || `Request failed with status ${statusCode}`,
+    {
+      statusCode,
+      code: apiErr.code || 'INTERNAL_ERROR',
+      details: apiErr.details || [],
+    }
+  );
 }
 
 async function refreshAccessTokenSingleFlight() {

@@ -5,16 +5,12 @@ import {
   clearSearchHistory,
 } from '../services/searchHistoryService.js';
 
-import { asyncHandler } from '../utils/asyncHandler.js';export const addSearch = asyncHandler(async (req, res) => {
+import { ApiError } from '../utils/ApiError.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+
+export const addSearch = asyncHandler(async (req, res) => {
   const userId = req.user._id;
   const { query } = req.body;
-
-  if (typeof query !== 'string' || !query.trim() || query.trim().length > 100) {
-    return res.status(400).json({
-      success: false,
-      message: 'Invalid search query',
-    });
-  }
 
   const result = await saveSearch(userId, query);
 
@@ -40,10 +36,7 @@ export const removeSearch = asyncHandler(async (req, res) => {
   const result = await deleteSearch(userId, id);
 
   if (!result) {
-    return res.status(404).json({
-      success: false,
-      message: 'Search not found',
-    });
+    throw ApiError.notFound('Search not found');
   }
 
   res.status(200).json({

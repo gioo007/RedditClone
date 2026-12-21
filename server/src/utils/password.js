@@ -67,7 +67,10 @@ export async function isBreachedPassword(password, fetchImpl = fetch) {
     }
 
     const results = await response.text();
-    return results.split(/\r?\n/).some((line) => line.split(':')[0]?.trim() === suffix);
+    return results.split(/\r?\n/).some((line) => {
+      const [hashSuffix, countStr] = line.split(':');
+      return hashSuffix?.trim() === suffix && Number(countStr) > 0;
+    });
   } catch {
     console.warn('[auth] Password breach screening unavailable; proceeding');
     return false;

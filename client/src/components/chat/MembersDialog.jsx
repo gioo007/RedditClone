@@ -62,8 +62,8 @@ export default function MembersDialog({ conversation, meId, onChanged, onLeave, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const isOwner = conversation.owner?._id === meId;
-  const members = conversation.members || [];
-  const invited = conversation.invited || [];
+  const members = (conversation.members || []).filter(Boolean);
+  const invited = (conversation.invited || []).filter(Boolean);
 
   async function run(action) {
     setBusy(true);

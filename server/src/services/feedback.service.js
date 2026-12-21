@@ -45,7 +45,8 @@ async function sendWebhookAlert(url, payload) {
 }
 
 async function dispatchFeedbackAlerts(doc, username) {
-  const notifyEmail = env.feedbackNotifyEmail;
+  const notifyEmail =
+    env.feedbackNotifyEmail || (env.smtpHost && env.smtpUser ? env.smtpUser.trim() : '');
   const webhookUrl = env.feedbackWebhookUrl;
   if (!notifyEmail && !webhookUrl) return;
 
@@ -59,7 +60,7 @@ async function dispatchFeedbackAlerts(doc, username) {
   const tasks = [];
 
   if (notifyEmail) {
-    const emailSubject = `[HivePost ${label}] ${doc.subject}`;
+    const emailSubject = `[HivePost ${label}] ${doc.subject}`.replace(/[\r\n]+/g, ' ');
     const text = [
       `Category: ${label}`,
       `From: ${reporter}`,
@@ -99,6 +100,7 @@ async function dispatchFeedbackAlerts(doc, username) {
     const webhookPayload = {
       content: summaryLine,
       text: summaryLine,
+      allowed_mentions: { parse: [] },
       feedback: {
         id: String(doc._id),
         category: doc.category,

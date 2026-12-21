@@ -79,7 +79,7 @@ export function formatPostDto(postDoc, userVote = 0) {
     downvoteCount: raw.downvoteCount ?? 0,
     commentCount: raw.commentCount ?? 0,
     userVote,
-    aiSummary: raw.aiSummary ?? null,
+    aiSummary: isDeleted || isRemoved ? null : (raw.aiSummary ?? null),
     isDeleted,
     isRemoved,
     removedReason: raw.removedReason ?? null,
@@ -290,7 +290,7 @@ export async function updatePost({ postId, userId, updates = {} }) {
 }
 
 export async function deletePost({ postId, userId }) {
-  const post = await Post.findById(postId);
+  const post = await Post.findById(postId).select('author community isDeleted isRemoved');
   if (!post) {
     throw ApiError.notFound('Post not found');
   }
@@ -299,20 +299,21 @@ export async function deletePost({ postId, userId }) {
     throw ApiError.forbidden('Only the post author can delete this post');
   }
 
-  const wasActive = !post.isDeleted && !post.isRemoved;
+  const previous = await Post.findOneAndUpdate(
+    { _id: postId, isDeleted: false },
+    { $set: { isDeleted: true, aiSummary: null } },
+    { new: false }
+  ).select('community isRemoved');
 
-  if (!post.isDeleted) {
-    post.isDeleted = true;
-    await post.save();
+  if (previous) {
     await deletePostImages(post._id);
     await withdrawNotifications({ postId: post._id });
-  }
-
-  if (wasActive) {
-    await Community.updateOne(
-      { _id: post.community, postCount: { $gt: 0 } },
-      { $inc: { postCount: -1 } }
-    );
+    if (!previous.isRemoved) {
+      await Community.updateOne(
+        { _id: previous.community, postCount: { $gt: 0 } },
+        { $inc: { postCount: -1 } }
+      );
+    }
   }
 
   return {
@@ -336,31 +337,51 @@ export async function getPostCommunityForModeration(postId) {
 }
 
 export async function moderateRemovePost({ postId, moderatorId, reason = null }) {
-  const post = await Post.findById(postId);
-  if (!post) {
-    throw ApiError.notFound('Post not found');
+  const trimmedReason = reason && reason.trim() ? reason.trim() : null;
+
+  const previous = await Post.findOneAndUpdate(
+    { _id: postId, isRemoved: false },
+    {
+      $set: {
+        isRemoved: true,
+        aiSummary: null,
+        removedBy: moderatorId,
+        removedReason: trimmedReason,
+      },
+    },
+    { new: false }
+  ).select('community isDeleted');
+
+  let post;
+  if (previous) {
+    await withdrawNotifications({ postId: previous._id });
+    if (!previous.isDeleted) {
+      await Community.updateOne(
+        { _id: previous.community, postCount: { $gt: 0 } },
+        { $inc: { postCount: -1 } }
+      );
+    }
+    post = await Post.findById(postId)
+      .populate('author', AUTHOR_SELECT)
+      .populate('community', COMMUNITY_SELECT);
+  } else {
+    post = await Post.findOneAndUpdate(
+      { _id: postId },
+      {
+        $set: {
+          aiSummary: null,
+          removedBy: moderatorId,
+          removedReason: trimmedReason,
+        },
+      },
+      { new: true }
+    )
+      .populate('author', AUTHOR_SELECT)
+      .populate('community', COMMUNITY_SELECT);
+    if (!post) {
+      throw ApiError.notFound('Post not found');
+    }
   }
-
-  const wasActive = !post.isDeleted && !post.isRemoved;
-
-  post.isRemoved = true;
-  post.removedBy = moderatorId;
-  post.removedReason = reason && reason.trim() ? reason.trim() : null;
-
-  await post.save();
-  await withdrawNotifications({ postId: post._id });
-
-  if (wasActive) {
-    await Community.updateOne(
-      { _id: post.community, postCount: { $gt: 0 } },
-      { $inc: { postCount: -1 } }
-    );
-  }
-
-  await post.populate([
-    { path: 'author', select: AUTHOR_SELECT },
-    { path: 'community', select: COMMUNITY_SELECT },
-  ]);
 
   const userVote = await getViewerVote(moderatorId, post._id);
   return formatPostDto(post, userVote);
@@ -427,7 +448,7 @@ export async function summarizePost({ postId }) {
   const generatedAt = new Date();
 
   await Post.updateOne(
-    { _id: post._id },
+    { _id: post._id, isDeleted: false, isRemoved: false, editedAt: post.editedAt ?? null },
     {
       $set: {
         aiSummary: {

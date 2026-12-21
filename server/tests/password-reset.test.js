@@ -133,6 +133,20 @@ describe('Forgot Password & Change Password (6-digit email code)', () => {
     const { data: verifyData } = await verifyRes.json();
     assert.ok(verifyData.resetToken);
 
+    // Password reset token must NOT work as an access token (C1)
+    const tokenConfusionRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${verifyData.resetToken}` },
+    });
+    assert.equal(tokenConfusionRes.status, 401);
+
+    // Same 6-digit code cannot be verified a second time (H1)
+    const secondVerifyRes = await fetch(`${baseUrl}/api/auth/forgot-password/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'reset_bee@example.com', code }),
+    });
+    assert.equal(secondVerifyRes.status, 400);
+
     // Weak password is rejected WITHOUT burning the verified code
     const weakRes = await fetch(`${baseUrl}/api/auth/forgot-password/reset`, {
       method: 'POST',

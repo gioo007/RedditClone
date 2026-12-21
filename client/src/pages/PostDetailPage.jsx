@@ -35,11 +35,13 @@ function CommentNode({
   activeUser,
   isAuthenticated,
   isModerator,
+  isActivePost = true,
   onReply,
   onEdit,
   onVote,
   onDelete,
   onModRemoveRequest,
+  onReplyError,
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
@@ -62,7 +64,10 @@ function CommentNode({
         activeUser.username.toLowerCase() === comment.author.username.toLowerCase()))
   );
   const canReply =
-    isAuthenticated && !isDeletedOrRemoved && (comment.depth ?? 0) < MAX_COMMENT_DEPTH;
+    isAuthenticated &&
+    isActivePost &&
+    !isDeletedOrRemoved &&
+    (comment.depth ?? 0) < MAX_COMMENT_DEPTH;
   const hiddenCount = collapsed ? countDescendants(comment) : 0;
   const authorUsername = comment.author?.username || '[deleted]';
 
@@ -74,6 +79,8 @@ function CommentNode({
       await onReply(comment._id, replyText.trim());
       setReplyText('');
       setReplyOpen(false);
+    } catch (err) {
+      onReplyError?.(err?.message || 'Could not post reply.');
     } finally {
       setSubmittingReply(false);
     }
@@ -340,11 +347,13 @@ function CommentNode({
                   activeUser={activeUser}
                   isAuthenticated={isAuthenticated}
                   isModerator={isModerator}
+                  isActivePost={isActivePost}
                   onReply={onReply}
                   onEdit={onEdit}
                   onVote={onVote}
                   onDelete={onDelete}
                   onModRemoveRequest={onModRemoveRequest}
+                  onReplyError={onReplyError}
                 />
               ))}
             </>
@@ -388,6 +397,7 @@ export default function PostDetailPage() {
   const [editPostOpen, setEditPostOpen] = useState(false);
   const [modRemovePostOpen, setModRemovePostOpen] = useState(false);
   const [modRemoveCommentTarget, setModRemoveCommentTarget] = useState(null);
+  const threadRequestIdRef = useRef(0);
 
   const loadComments = useCallback(
     async (signal) => {
@@ -413,22 +423,35 @@ export default function PostDetailPage() {
   );
 
   const loadThread = useCallback(async () => {
+    const requestId = ++threadRequestIdRef.current;
     setLoading(true);
     setLoadError(null);
+    setPost(null);
+    setComments([]);
+    setCommentsLoadedFor(null);
     try {
       const postRes = await socialService.getPost(postId);
-      setPost(postRes?.data || null);
+      if (threadRequestIdRef.current === requestId) {
+        setPost(postRes?.data || null);
+      }
     } catch (err) {
-      setPost(null);
-      setLoadError(err);
+      if (threadRequestIdRef.current === requestId) {
+        setPost(null);
+        setLoadError(err);
+      }
     } finally {
-      setLoading(false);
+      if (threadRequestIdRef.current === requestId) {
+        setLoading(false);
+      }
     }
   }, [postId]);
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading) return undefined;
     loadThread();
+    return () => {
+      threadRequestIdRef.current += 1;
+    };
   }, [loadThread, authLoading, isAuthenticated]);
 
   useEffect(() => {
@@ -462,6 +485,7 @@ export default function PostDetailPage() {
   // Fetch CommunityDetail to accurately determine moderator permissions
   useEffect(() => {
     const communityName = post?.community?.name;
+    setCommunityDetail(null);
     if (!communityName) return undefined;
     let cancelled = false;
     socialService
@@ -513,9 +537,10 @@ export default function PostDetailPage() {
     [comments]
   );
 
+  const postCommunityName = (post?.community?.name || '').toLowerCase();
   const matchedCommunity =
-    communityDetail ||
-    communities.find((c) => c.name.toLowerCase() === (post?.community?.name || '').toLowerCase());
+    (communityDetail?.name?.toLowerCase() === postCommunityName ? communityDetail : null) ||
+    communities.find((c) => c.name.toLowerCase() === postCommunityName);
   const isModerator = isUserCommunityModerator(matchedCommunity, activeUser);
 
   async function handleAddComment(parentCommentId, text) {
@@ -891,12 +916,14 @@ export default function PostDetailPage() {
           <div className="inline-flex items-center gap-1 rounded-full border border-hive-border bg-hive-recessed/70 p-1">
             <button
               type="button"
-              onClick={() =>
-                votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)
-              }
+              disabled={!isActivePost}
+              onClick={() => {
+                if (!isActivePost) return;
+                votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id);
+              }}
               aria-label="Upvote post"
               aria-pressed={post.userVote === 1}
-              className={`rounded-full p-1.5 transition ${
+              className={`rounded-full p-1.5 transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 post.userVote === 1
                   ? 'bg-hive-nectar text-hive-honey'
                   : 'text-hive-muted hover:text-hive-honey'
@@ -917,12 +944,14 @@ export default function PostDetailPage() {
             </span>
             <button
               type="button"
-              onClick={() =>
-                votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id)
-              }
+              disabled={!isActivePost}
+              onClick={() => {
+                if (!isActivePost) return;
+                votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id);
+              }}
               aria-label="Downvote post"
               aria-pressed={post.userVote === -1}
-              className={`rounded-full p-1.5 transition ${
+              className={`rounded-full p-1.5 transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 post.userVote === -1
                   ? 'bg-hive-downvoteSoft text-hive-downvote'
                   : 'text-hive-muted hover:text-hive-downvote'
@@ -937,7 +966,7 @@ export default function PostDetailPage() {
             <span className="tabular-nums">{activeCommentCount} Comments</span>
           </span>
 
-          {isActivePost && (
+          {isActivePost && !post.aiSummary?.text && (
             <button
               type="button"
               onClick={handleSummarize}
@@ -951,8 +980,12 @@ export default function PostDetailPage() {
 
           <button
             type="button"
-            onClick={() => toggleSavePost(post._id)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 transition ${
+            disabled={!isActivePost}
+            onClick={() => {
+              if (!isActivePost) return;
+              toggleSavePost(post._id);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 transition disabled:cursor-not-allowed disabled:opacity-50 ${
               isSaved
                 ? 'border-hive-honey/50 bg-hive-nectar text-hive-honey'
                 : 'border-hive-border bg-hive-surface text-hive-secondary hover:bg-hive-recessed'
@@ -1112,11 +1145,13 @@ export default function PostDetailPage() {
                 activeUser={activeUser}
                 isAuthenticated={isAuthenticated}
                 isModerator={isModerator}
+                isActivePost={isActivePost}
                 onReply={handleAddComment}
                 onEdit={handleCommentEdit}
                 onVote={handleCommentVote}
                 onDelete={handleCommentDelete}
                 onModRemoveRequest={(target) => setModRemoveCommentTarget(target)}
+                onReplyError={(msg) => pushToast(msg, 'danger')}
               />
             ))
           )}

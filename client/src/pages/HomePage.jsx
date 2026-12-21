@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { API_BASE_URL, USE_MOCKS } from '../api/index.js';
 import { socialService } from '../api/socialService.js';
@@ -65,27 +65,19 @@ export default function HomePage({ mode = 'home' }) {
         ? prefs.defaultSort
         : 'best';
   const [sort, setSort] = useState(defaultSort);
-  const [feedScope, setFeedScope] = useState(isAuthenticated ? 'joined' : 'all');
+  const [feedScope, setFeedScope] = useState('joined');
   const [feedSeed, setFeedSeed] = useState(createFeedSeed);
+  const prevDefaultSortRef = useRef(prefs.defaultSort);
 
   useEffect(() => {
-    setSort(
-      mode === 'popular'
-        ? 'popular'
-        : ['best', 'new', 'top'].includes(prefs.defaultSort)
-          ? prefs.defaultSort
-          : 'best'
-    );
+    if (prevDefaultSortRef.current === prefs.defaultSort) return;
+    prevDefaultSortRef.current = prefs.defaultSort;
+    if (mode !== 'home') return;
+    setSort(['best', 'new', 'top'].includes(prefs.defaultSort) ? prefs.defaultSort : 'best');
     setFeedSeed(createFeedSeed());
   }, [mode, prefs.defaultSort]);
 
-  useEffect(() => {
-    if (!isAuthenticated) {
-      setFeedScope('all');
-    } else if (mode === 'home') {
-      setFeedScope('joined');
-    }
-  }, [isAuthenticated, mode]);
+  const effectiveFeedScope = !isAuthenticated ? 'all' : mode === 'home' ? feedScope : 'all';
 
   const isDynamicSort = sort === 'best' || sort === 'popular';
 
@@ -96,12 +88,12 @@ export default function HomePage({ mode = 'home' }) {
         limit,
         ...(cursor ? { cursor } : isDynamicSort ? { seed: feedSeed } : {}),
       };
-      if (mode === 'popular' || feedScope === 'all') {
+      if (mode === 'popular' || effectiveFeedScope === 'all') {
         return socialService.getPopularPosts(params);
       }
       return socialService.getFeed(params);
     },
-    [mode, feedScope, sort, isDynamicSort, feedSeed]
+    [mode, effectiveFeedScope, sort, isDynamicSort, feedSeed]
   );
 
   const {
@@ -116,7 +108,7 @@ export default function HomePage({ mode = 'home' }) {
     reload,
   } = useCursorPagination({
     fetcher: feedFetcher,
-    deps: [mode, feedScope, sort, isAuthenticated, isDynamicSort ? feedSeed : 'static'],
+    deps: [mode, effectiveFeedScope, sort, isAuthenticated, isDynamicSort ? feedSeed : 'static'],
     enabled: mode !== 'saved' && !authLoading,
     limit: 20,
   });

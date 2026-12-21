@@ -45,10 +45,12 @@ export function createApp({ registerExtraRoutes } = {}) {
 
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/api/openapi.json', (_req, res) => {
-    res.status(200).json(openApiSpec);
-  });
-  app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  if (env.nodeEnv !== 'production') {
+    app.get('/api/openapi.json', (_req, res) => {
+      res.status(200).json(openApiSpec);
+    });
+    app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  }
 
   app.use('/api', apiRoutes);
   if (typeof registerExtraRoutes === 'function') {

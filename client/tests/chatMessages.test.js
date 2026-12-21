@@ -143,6 +143,18 @@ describe('mergeMessages with an edited message', () => {
     assert.equal(merged[0].body, 'hello');
     assert.equal(merged[0].edited, true);
   });
+
+  it('updates replyTo.body on loaded replies when the parent message is edited', () => {
+    const parent = msg('m1', 'c1', '2026-01-01T00:00:01Z', { body: 'helo' });
+    const reply = msg('m2', 'c2', '2026-01-01T00:00:02Z', {
+      body: 'replying',
+      replyTo: { _id: 'm1', sender: 'u1', body: 'helo', image: false, deleted: false },
+    });
+    const edited = { ...parent, body: 'hello', editedAt: '2026-01-01T00:00:03Z' };
+    const merged = mergeMessages([parent, reply], [edited]);
+    assert.equal(merged[0].body, 'hello');
+    assert.equal(merged[1].replyTo.body, 'hello');
+  });
 });
 
 describe('applyReceipts', () => {
@@ -277,7 +289,9 @@ describe('groupReactions and applyOptimisticReaction', () => {
   });
 
   it('adds, replaces, toggles off, and clears a single reaction per user', () => {
-    const list = [msg('m1', 'c1', '2026-01-01T00:00:01Z', { reactions: [{ user: 'u2', emoji: '👍' }] })];
+    const list = [
+      msg('m1', 'c1', '2026-01-01T00:00:01Z', { reactions: [{ user: 'u2', emoji: '👍' }] }),
+    ];
     const added = applyOptimisticReaction(list, 'm1', 'u1', '❤️');
     assert.deepEqual(added[0].reactions, [
       { user: 'u2', emoji: '👍' },

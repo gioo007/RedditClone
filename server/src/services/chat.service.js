@@ -120,6 +120,7 @@ export async function startConversation({ userId, username, body, clientId }) {
               lastMessage,
               lastMessageAt: message.createdAt,
               [`unreadCounts.${recipientId}`]: 1,
+              [`unreadCounts.${userId}`]: 0,
             },
           },
           { session }
@@ -193,9 +194,12 @@ export async function sendMessage({
   let replyTargetId = null;
   if (replyTo) {
     const target = mongoose.isValidObjectId(replyTo)
-      ? await Message.findOne({ _id: replyTo, conversation: conversation._id }).select('_id')
+      ? await Message.findOne({ _id: replyTo, conversation: conversation._id }).select(
+          '_id deletedAt'
+        )
       : null;
     if (!target) throw ApiError.notFound('Reply target message not found');
+    if (target.deletedAt) throw ApiError.badRequest('Cannot reply to a deleted message');
     replyTargetId = target._id;
   }
 
@@ -288,6 +292,7 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
   );
   if (result.modifiedCount !== 1) throw ApiError.badRequest('A deleted message cannot be edited');
   const edited = await Message.findById(message._id).populate(messagePopulate(conversation));
+  if (!edited) throw ApiError.notFound('Message not found');
 
   const previewChanged = await Conversation.updateOne(
     {
@@ -298,7 +303,10 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
     { $set: { 'lastMessage.body': body } }
   );
 
-  const participantIds = conversation.participants.map(idOf);
+  const participantIds =
+    !isGroup(conversation) && conversation.status === 'ignored'
+      ? [idOf(conversation.requestedBy)]
+      : conversation.participants.map(idOf);
   for (const participantId of participantIds) {
     emitToUser(participantId, 'chat:message-updated', {
       conversationId: idOf(conversation),
@@ -316,42 +324,82 @@ export async function reactToMessage({ userId, conversationId, messageId, emoji 
   if (conversation.status !== 'accepted') throw notAccepted();
   if (message.deletedAt) throw ApiError.badRequest('Cannot react to a deleted message');
 
-  const actorId = String(userId);
-  const existing = (message.reactions || []).find((r) => idOf(r.user) === actorId);
-  const shouldRemove = emoji === null || (existing && existing.emoji === emoji);
+  const actorObjectId = new mongoose.Types.ObjectId(String(userId));
   const now = new Date();
-
-  let updated;
   const populate = messagePopulate(conversation);
-  if (shouldRemove) {
-    updated = await Message.findOneAndUpdate(
-      { _id: message._id, deletedAt: null },
-      { $pull: { reactions: { user: userId } } },
-      { new: true }
-    ).populate(populate);
-  } else {
-    updated = await Message.findOneAndUpdate(
-      { _id: message._id, deletedAt: null, 'reactions.user': userId },
-      { $set: { 'reactions.$.emoji': emoji, 'reactions.$.createdAt': now } },
-      { new: true }
-    ).populate(populate);
 
-    if (!updated) {
-      updated = await Message.findOneAndUpdate(
-        { _id: message._id, deletedAt: null, 'reactions.user': { $ne: userId } },
-        { $push: { reactions: { user: userId, emoji, createdAt: now } } },
-        { new: true }
-      ).populate(populate);
-    }
+  const others = {
+    $filter: {
+      input: { $ifNull: ['$reactions', []] },
+      as: 'r',
+      cond: { $ne: ['$$r.user', actorObjectId] },
+    },
+  };
 
-    if (!updated) {
-      updated = await Message.findOneAndUpdate(
-        { _id: message._id, deletedAt: null, 'reactions.user': userId },
-        { $set: { 'reactions.$.emoji': emoji, 'reactions.$.createdAt': now } },
-        { new: true }
-      ).populate(populate);
-    }
-  }
+  const pipeline =
+    emoji === null
+      ? [{ $set: { reactions: others } }]
+      : [
+          {
+            $set: {
+              reactions: {
+                $let: {
+                  vars: {
+                    current: { $ifNull: ['$reactions', []] },
+                    existing: {
+                      $filter: {
+                        input: { $ifNull: ['$reactions', []] },
+                        as: 'r',
+                        cond: { $eq: ['$$r.user', actorObjectId] },
+                      },
+                    },
+                  },
+                  in: {
+                    $cond: [
+                      { $gt: [{ $size: '$$existing' }, 0] },
+                      {
+                        $cond: [
+                          { $eq: [{ $arrayElemAt: ['$$existing.emoji', 0] }, emoji] },
+                          {
+                            $filter: {
+                              input: '$$current',
+                              as: 'r',
+                              cond: { $ne: ['$$r.user', actorObjectId] },
+                            },
+                          },
+                          {
+                            $map: {
+                              input: '$$current',
+                              as: 'r',
+                              in: {
+                                $cond: [
+                                  { $eq: ['$$r.user', actorObjectId] },
+                                  { user: actorObjectId, emoji, createdAt: now },
+                                  '$$r',
+                                ],
+                              },
+                            },
+                          },
+                        ],
+                      },
+                      {
+                        $concatArrays: [
+                          '$$current',
+                          [{ user: actorObjectId, emoji, createdAt: now }],
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        ];
+
+  const updated = await Message.findOneAndUpdate({ _id: message._id, deletedAt: null }, pipeline, {
+    new: true,
+    updatePipeline: true,
+  }).populate(populate);
 
   if (!updated) throw ApiError.badRequest('Cannot react to a deleted message');
 
@@ -379,6 +427,7 @@ export async function deleteMessage({ userId, conversationId, messageId }) {
     await ChatImage.deleteOne({ message: message._id }, { session });
   });
   const deleted = await Message.findById(message._id).populate(messagePopulate(conversation));
+  if (!deleted) throw ApiError.notFound('Message not found');
   if (result.modifiedCount !== 1) return { message: toMessageView(deleted, userId, conversation) };
 
   const previewChanged = await Conversation.updateOne(
@@ -390,7 +439,10 @@ export async function deleteMessage({ userId, conversationId, messageId }) {
     { $set: { 'lastMessage.body': '', 'lastMessage.image': false } }
   );
 
-  const participantIds = conversation.participants.map(idOf);
+  const participantIds =
+    !isGroup(conversation) && conversation.status === 'ignored'
+      ? [idOf(conversation.requestedBy)]
+      : conversation.participants.map(idOf);
   for (const participantId of participantIds) {
     emitToUser(participantId, 'chat:message-deleted', {
       conversationId: idOf(conversation),
@@ -515,11 +567,13 @@ export async function getMessageInfo({ userId, conversationId, messageId }) {
       info: {
         sentAt: message.createdAt,
         editedAt: message.editedAt || null,
-        recipients: countedRecipients(message, conversation).map((r) => ({
-          user: members.get(idOf(r.user)),
-          deliveredAt: r.deliveredAt,
-          readAt: r.readAt,
-        })),
+        recipients: countedRecipients(message, conversation)
+          .map((r) => ({
+            user: members.get(idOf(r.user)),
+            deliveredAt: r.deliveredAt,
+            readAt: r.readAt,
+          }))
+          .filter((r) => Boolean(r.user)),
       },
     };
   }
@@ -551,9 +605,12 @@ async function answerRequest({ userId, conversationId, nextStatus }) {
     throw ApiError.forbidden('Only the recipient can answer a chat request');
   }
 
-  if (nextStatus === 'accepted') await markMessagesSeen(conversation, userId);
-  const update = { $set: { status: nextStatus } };
-  if (nextStatus === 'accepted') update.$set[`unreadCounts.${userId}`] = 0;
+  const update = {
+    $set: {
+      status: nextStatus,
+      [`unreadCounts.${userId}`]: 0,
+    },
+  };
   const result = await Conversation.updateOne({ _id: conversation._id, status: 'pending' }, update);
   if (result.modifiedCount !== 1) {
     throw ApiError.badRequest(
@@ -562,6 +619,7 @@ async function answerRequest({ userId, conversationId, nextStatus }) {
         : 'This request cannot be ignored'
     );
   }
+  if (nextStatus === 'accepted') await markMessagesSeen(conversation, userId);
 
   const notify = nextStatus === 'accepted' ? conversation.participants.map(idOf) : [String(userId)];
   await emitConversationToParticipants(conversation._id, notify);

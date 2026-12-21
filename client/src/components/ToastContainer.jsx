@@ -21,12 +21,12 @@ export default function ToastContainer() {
           }`}
         >
           <HexagonIcon className="h-4 w-4 shrink-0 text-hive-gold dark:text-[#1F170E]" />
-          <span>{toast.message}</span>
+          <span className="min-w-0 flex-1 break-words">{toast.message}</span>
           <button
             type="button"
             onClick={() => dismissToast(toast.id)}
             aria-label="Dismiss notification"
-            className="ml-1 rounded p-0.5 opacity-75 transition hover:opacity-100"
+            className="ml-auto shrink-0 rounded p-0.5 opacity-75 transition hover:opacity-100"
           >
             <CloseIcon className="h-3.5 w-3.5" />
           </button>

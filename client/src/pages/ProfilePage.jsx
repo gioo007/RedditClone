@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { socialService } from '../api/socialService.js';
 import HexAvatar from '../components/HexAvatar.jsx';
@@ -53,8 +53,22 @@ export default function ProfilePage() {
   const [tab, setTab] = useState('posts');
   const [postSort, setPostSort] = useState('new');
   const saved = useSavedPosts({ enabled: isOwnProfile && tab === 'saved' });
+  const activeUserRef = useRef(activeUser);
+  const profileRequestIdRef = useRef(0);
+  activeUserRef.current = activeUser;
+
+  useEffect(() => {
+    setTab('posts');
+  }, [targetUsername]);
+
+  useEffect(() => {
+    if (!isOwnProfile && tab === 'saved') {
+      setTab('posts');
+    }
+  }, [isOwnProfile, tab]);
 
   const loadProfile = useCallback(async () => {
+    const requestId = ++profileRequestIdRef.current;
     if (!targetUsername) {
       setProfile(null);
       setProfileLoading(false);
@@ -66,21 +80,28 @@ export default function ProfilePage() {
     setProfileError(null);
     try {
       const res = await socialService.getUserProfile(targetUsername);
-      setProfile(res?.data || (isOwnProfile ? activeUser : null));
+      if (profileRequestIdRef.current !== requestId) return;
+      setProfile(res?.data || (isOwnProfile ? activeUserRef.current : null));
     } catch (err) {
-      if (isOwnProfile && activeUser && err?.statusCode === 404) {
-        setProfile(activeUser);
+      if (profileRequestIdRef.current !== requestId) return;
+      if (isOwnProfile && activeUserRef.current && err?.statusCode === 404) {
+        setProfile(activeUserRef.current);
       } else {
         setProfile(null);
         setProfileError(err);
       }
     } finally {
-      setProfileLoading(false);
+      if (profileRequestIdRef.current === requestId) {
+        setProfileLoading(false);
+      }
     }
-  }, [targetUsername, isOwnProfile, activeUser]);
+  }, [targetUsername, isOwnProfile]);
 
   useEffect(() => {
     loadProfile();
+    return () => {
+      profileRequestIdRef.current += 1;
+    };
   }, [loadProfile]);
 
   useEffect(() => {
@@ -146,6 +167,18 @@ export default function ProfilePage() {
       setUserPosts((prev) => applyPostMutationToList(prev, event));
     });
   }, [subscribePostEvents, setUserPosts]);
+
+  if (authLoading && !targetUsername) {
+    return (
+      <main className="mx-auto max-w-4xl">
+        <div className="animate-pulse rounded-2xl border border-hive-border bg-hive-surface p-6">
+          <div className="h-28 rounded-xl bg-hive-recessed" />
+          <div className="mt-4 h-6 w-48 rounded bg-hive-recessed" />
+          <div className="mt-2 h-4 w-72 rounded bg-hive-recessed" />
+        </div>
+      </main>
+    );
+  }
 
   if (!targetUsername) {
     return (

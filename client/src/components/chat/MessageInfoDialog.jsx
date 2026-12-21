@@ -68,6 +68,7 @@ export default function MessageInfoDialog({ conversationId, message, group = fal
 
   useEffect(() => {
     let active = true;
+    setState({ status: 'loading', info: null });
     api.chat
       .messageInfo(conversationId, message._id)
       .then((res) => {
