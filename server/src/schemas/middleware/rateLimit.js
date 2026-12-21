@@ -1,5 +1,14 @@
 import { ApiError } from '../../utils/ApiError.js';
 
+const MAX_BUCKETS = 10_000;
+
+function evictOldest(buckets) {
+  if (buckets.size >= MAX_BUCKETS) {
+    const oldestKey = buckets.keys().next().value;
+    if (oldestKey !== undefined) buckets.delete(oldestKey);
+  }
+}
+
 /**
  * Per-user in-memory fixed-window rate limiter middleware.
  * Keys buckets by authenticated `req.user._id` (falling back to `req.ip`).
@@ -29,6 +38,7 @@ export function createUserRateLimiter({
     let entry = buckets.get(key);
 
     if (!entry || entry.resetAt <= now) {
+      if (!entry) evictOldest(buckets);
       entry = { count: 0, resetAt: now + windowMs };
       buckets.set(key, entry);
     }
@@ -86,6 +96,7 @@ export function createTokenBucketLimiter({
     const key = req.user?._id ? `user:${req.user._id}` : `ip:${req.ip || 'unknown'}`;
     let bucket = buckets.get(key);
     if (!bucket) {
+      evictOldest(buckets);
       bucket = { tokens: capacity, updatedAt: at };
       buckets.set(key, bucket);
     } else {
@@ -149,4 +160,16 @@ export const feedbackRateLimiter = createUserRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 5,
   message: 'Too many feedback submissions. Please wait a few minutes before sending more.',
+});
+
+export const authLoginRateLimiter = createUserRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: 'Too many sign-in attempts. Please wait a few minutes.',
+});
+
+export const authRefreshRateLimiter = createUserRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  message: 'Too many session refresh requests. Please wait a moment.',
 });

@@ -109,6 +109,33 @@ describe('httpClient 401 single-flight refresh & live-mode errors', () => {
     assert.equal(refreshCalls, 0);
   });
 
+  it('refreshes on 401 for authenticated /auth/change-password/* endpoints (H4)', async () => {
+    setAccessToken('expired-jwt');
+    let refreshCalls = 0;
+
+    globalThis.fetch = async (url, options = {}) => {
+      const target = String(url);
+      if (target.endsWith('/api/auth/refresh')) {
+        refreshCalls += 1;
+        return jsonResponse({
+          success: true,
+          data: { token: 'fresh-jwt', user: { _id: 'u1', username: 'alice' } },
+        });
+      }
+      if (options.headers?.Authorization === 'Bearer expired-jwt') {
+        return jsonResponse(
+          { success: false, error: { code: 'UNAUTHORIZED', message: 'Token expired' } },
+          401
+        );
+      }
+      return jsonResponse({ success: true, data: { sent: true } }, 200);
+    };
+
+    const res = await apiRequest('/auth/change-password/request', { method: 'POST' });
+    assert.equal(refreshCalls, 1);
+    assert.equal(res.data.sent, true);
+  });
+
   it('clears token and notifies onRefreshFailure when refresh itself returns 401', async () => {
     setAccessToken('expired-jwt');
     let failureCalls = 0;

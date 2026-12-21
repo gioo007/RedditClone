@@ -1,6 +1,23 @@
 import mongoose from 'mongoose';
 import { env } from './env.js';
-import { Comment, Community, Membership, Post, RefreshToken, User, Vote } from '../models/index.js';
+import {
+  ChatImage,
+  Comment,
+  Community,
+  Conversation,
+  Feedback,
+  Membership,
+  Message,
+  Notification,
+  PasswordResetCode,
+  PendingSignup,
+  Post,
+  RefreshToken,
+  SavedPost,
+  SearchHistory,
+  User,
+  Vote,
+} from '../models/index.js';
 
 const READY_STATE_MAP = {
   0: 'disconnected',
@@ -40,6 +57,15 @@ export async function connectDB(uri = env.mongodbUri) {
     Post.createIndexes(),
     Comment.createIndexes(),
     Vote.createIndexes(),
+    Conversation.createIndexes(),
+    Message.createIndexes(),
+    ChatImage.createIndexes(),
+    Notification.createIndexes(),
+    SavedPost.createIndexes(),
+    SearchHistory.createIndexes(),
+    PasswordResetCode.createIndexes(),
+    PendingSignup.createIndexes(),
+    Feedback.createIndexes(),
   ]);
   console.log(`[db] Connected to MongoDB (${mongoose.connection.name})`);
   return true;

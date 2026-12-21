@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { requireAuth } from '../schemas/middleware/auth.js';
 import {
+  authLoginRateLimiter,
+  authRefreshRateLimiter,
   passwordCodeRequestRateLimiter,
   passwordCodeVerifyRateLimiter,
 } from '../schemas/middleware/rateLimit.js';
@@ -103,15 +105,28 @@ router.post(
   validate({ body: verifyForgotCodeSchema }),
   verifyRegister
 );
-router.post('/login', requireTrustedOrigin, validate({ body: loginSchema }), login);
-router.post('/google', requireTrustedOrigin, validate({ body: googleAuthSchema }), googleAuth);
+router.post(
+  '/login',
+  requireTrustedOrigin,
+  authLoginRateLimiter,
+  validate({ body: loginSchema }),
+  login
+);
+router.post(
+  '/google',
+  requireTrustedOrigin,
+  authLoginRateLimiter,
+  validate({ body: googleAuthSchema }),
+  googleAuth
+);
 router.post(
   '/google/complete',
   requireTrustedOrigin,
+  authLoginRateLimiter,
   validate({ body: googleCompleteSchema }),
   completeGoogleAuth
 );
-router.post('/refresh', requireTrustedOrigin, refresh);
+router.post('/refresh', requireTrustedOrigin, authRefreshRateLimiter, refresh);
 router.post('/logout', requireTrustedOrigin, logout);
 router.get('/me', requireAuth, me);
 

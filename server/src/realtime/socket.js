@@ -22,6 +22,7 @@ async function authenticate(socket, next) {
     const token = socket.handshake.auth?.token;
     if (typeof token !== 'string' || !token) throw new Error('missing token');
     const payload = verifyAccessToken(token);
+    if (!mongoose.isValidObjectId(payload.sub)) throw new Error('invalid user id');
     const user = await User.findById(payload.sub).select('_id username');
     if (!user) throw new Error('unknown user');
     socket.data.userId = String(user._id);

@@ -23,8 +23,8 @@ function parseRankedLimit(rawLimit) {
   return limit;
 }
 
-function encodeRankedCursor({ seed, offset }) {
-  const payload = JSON.stringify({ m: 'ranked', s: String(seed), o: offset });
+function encodeRankedCursor({ seed, offset, anchorMs }) {
+  const payload = JSON.stringify({ m: 'ranked', s: String(seed), o: offset, t: anchorMs });
   return Buffer.from(payload, 'utf8').toString('base64url');
 }
 
@@ -39,12 +39,15 @@ function decodeRankedCursor(cursor) {
       parsed.m !== 'ranked' ||
       typeof parsed.s !== 'string' ||
       parsed.s.length === 0 ||
+      parsed.s.length > 64 ||
       !Number.isInteger(parsed.o) ||
-      parsed.o < 0
+      parsed.o < 0 ||
+      parsed.o > CANDIDATE_POOL_SIZE * 2 ||
+      (parsed.t !== undefined && (!Number.isInteger(parsed.t) || parsed.t <= 0))
     ) {
       throw new Error('Invalid ranked cursor');
     }
-    return { seed: parsed.s, offset: parsed.o };
+    return { seed: parsed.s, offset: parsed.o, anchorMs: parsed.t ?? null };
   } catch {
     throw ApiError.badRequest('Invalid pagination cursor', [
       { field: 'cursor', message: 'Cursor token is malformed or expired' },
@@ -152,7 +155,7 @@ async function fetchCandidatePool(filter) {
   return merged;
 }
 
-async function hydrateRankedSlice(entries, { offset, limit, seed, viewerId }) {
+async function hydrateRankedSlice(entries, { offset, limit, seed, anchorMs, viewerId }) {
   const pageEntries = entries.slice(offset, offset + limit);
   const hasMore = entries.length > offset + limit;
   const pageIds = pageEntries.map((entry) => entry.post._id);
@@ -165,7 +168,7 @@ async function hydrateRankedSlice(entries, { offset, limit, seed, viewerId }) {
   }
 
   const [populatedDocs, votesMap] = await Promise.all([
-    Post.find({ _id: { $in: pageIds } })
+    Post.find({ _id: { $in: pageIds }, isDeleted: false, isRemoved: false })
       .populate('author', AUTHOR_SELECT)
       .populate('community', COMMUNITY_SELECT)
       .lean(),
@@ -190,7 +193,9 @@ async function hydrateRankedSlice(entries, { offset, limit, seed, viewerId }) {
     data.push(dto);
   }
 
-  const nextCursor = hasMore ? encodeRankedCursor({ seed, offset: offset + pageEntries.length }) : null;
+  const nextCursor = hasMore
+    ? encodeRankedCursor({ seed, offset: offset + pageEntries.length, anchorMs })
+    : null;
 
   return {
     data,
@@ -207,14 +212,20 @@ async function getDynamicPopularPosts({ cursor = null, limit = 20, viewerId = nu
   const decoded = decodeRankedCursor(cursor);
   const activeSeed = decoded?.seed || seed || randomBytes(6).toString('hex');
   const offset = decoded?.offset || 0;
-  const nowMs = Date.now();
+  const nowMs = decoded?.anchorMs || Date.now();
 
   const candidates = await fetchCandidatePool({});
   const ranked = rankCandidates(candidates, { seed: activeSeed, nowMs, mode: 'popular' }).map(
     (post) => ({ post, isRecommended: false })
   );
 
-  return hydrateRankedSlice(ranked, { offset, limit: parsedLimit, seed: activeSeed, viewerId });
+  return hydrateRankedSlice(ranked, {
+    offset,
+    limit: parsedLimit,
+    seed: activeSeed,
+    anchorMs: nowMs,
+    viewerId,
+  });
 }
 
 async function getDynamicHomeFeed({
@@ -227,14 +238,20 @@ async function getDynamicHomeFeed({
   const decoded = decodeRankedCursor(cursor);
   const activeSeed = decoded?.seed || seed || randomBytes(6).toString('hex');
   const offset = decoded?.offset || 0;
-  const nowMs = Date.now();
+  const nowMs = decoded?.anchorMs || Date.now();
 
   if (!viewerId) {
     const candidates = await fetchCandidatePool({});
     const ranked = rankCandidates(candidates, { seed: activeSeed, nowMs, mode: 'best' }).map(
       (post) => ({ post, isRecommended: false })
     );
-    return hydrateRankedSlice(ranked, { offset, limit: parsedLimit, seed: activeSeed, viewerId: null });
+    return hydrateRankedSlice(ranked, {
+      offset,
+      limit: parsedLimit,
+      seed: activeSeed,
+      anchorMs: nowMs,
+      viewerId: null,
+    });
   }
 
   const memberships = await Membership.find({ user: viewerId }).select('community').lean();
@@ -245,7 +262,13 @@ async function getDynamicHomeFeed({
     const ranked = rankCandidates(candidates, { seed: activeSeed, nowMs, mode: 'best' }).map(
       (post) => ({ post, isRecommended: true })
     );
-    return hydrateRankedSlice(ranked, { offset, limit: parsedLimit, seed: activeSeed, viewerId });
+    return hydrateRankedSlice(ranked, {
+      offset,
+      limit: parsedLimit,
+      seed: activeSeed,
+      anchorMs: nowMs,
+      viewerId,
+    });
   }
 
   const [joinedPool, recommendedPool] = await Promise.all([
@@ -261,7 +284,13 @@ async function getDynamicHomeFeed({
   });
 
   const blended = interleaveHomePools(joinedRanked, recommendedRanked);
-  return hydrateRankedSlice(blended, { offset, limit: parsedLimit, seed: activeSeed, viewerId });
+  return hydrateRankedSlice(blended, {
+    offset,
+    limit: parsedLimit,
+    seed: activeSeed,
+    anchorMs: nowMs,
+    viewerId,
+  });
 }
 
 export async function getGlobalPosts({

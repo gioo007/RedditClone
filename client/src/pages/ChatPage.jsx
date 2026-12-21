@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../api/index.js';
 import ConversationList from '../components/chat/ConversationList.jsx';
@@ -169,11 +169,13 @@ export default function ChatPage() {
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const listEpochRef = useRef(0);
   const closeNewGroup = useCallback(() => setCreatingGroup(false), []);
 
   useEffect(() => {
     if (!enabled) return undefined;
     let active = true;
+    listEpochRef.current += 1;
     setLoading(true);
     setError(null);
     api.chat
@@ -209,6 +211,7 @@ export default function ChatPage() {
 
   const loadMore = useCallback(async () => {
     if (!cursor || loadingMore) return;
+    const epoch = listEpochRef.current;
     setLoadingMore(true);
     try {
       const res = await api.chat.listConversations({
@@ -216,15 +219,16 @@ export default function ChatPage() {
         limit: LIST_PAGE_SIZE,
         cursor,
       });
+      if (epoch !== listEpochRef.current) return;
       setItems((prev) => {
         const seen = new Set(prev.map((c) => c._id));
         return [...prev, ...(res.data || []).filter((c) => !seen.has(c._id))];
       });
       setCursor(res.pagination?.nextCursor || null);
     } catch {
-      pushToast('Couldn’t load more chats', 'danger');
+      if (epoch === listEpochRef.current) pushToast('Couldn’t load more chats', 'danger');
     } finally {
-      setLoadingMore(false);
+      if (epoch === listEpochRef.current) setLoadingMore(false);
     }
   }, [cursor, loadingMore, tab, pushToast]);
 

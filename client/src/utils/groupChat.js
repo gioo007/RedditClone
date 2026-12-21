@@ -49,11 +49,13 @@ export function seenByText({ seenCount = 0, recipientCount = 0 }) {
 }
 
 export function groupChanges(group, { name, usernames }) {
-  const present = new Set([...group.members, ...group.invited].map((user) => user.username));
+  const members = (group.members || []).filter(Boolean);
+  const invited = (group.invited || []).filter(Boolean);
+  const present = new Set([...members, ...invited].map((user) => user.username));
   return {
     rename: group.name !== name,
     invite: usernames.filter((username) => !present.has(username)),
-    cancel: group.invited.filter((user) => !usernames.includes(user.username)),
+    cancel: invited.filter((user) => !usernames.includes(user.username)),
   };
 }
 

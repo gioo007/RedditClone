@@ -10,6 +10,7 @@ export { Message } from './Message.js';
 export { ChatImage } from './ChatImage.js';
 export { Notification } from './Notification.js';
 export { SavedPost } from './SavedPost.js';
+export { SearchHistory } from './SearchHistory.js';
 export { PasswordResetCode } from './PasswordResetCode.js';
 export { PendingSignup } from './PendingSignup.js';
 export { Feedback, FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './Feedback.js';

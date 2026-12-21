@@ -71,11 +71,14 @@ export default function ConversationView({ conversationId }) {
   const typingTimersRef = useRef(new Map());
   const steppingOutRef = useRef(false);
   const highlightTimerRef = useRef(null);
+  const pendingReadRef = useRef(false);
+  const reactionQueueRef = useRef(new Map());
 
   useEffect(() => () => clearTimeout(highlightTimerRef.current), []);
   useEffect(() => {
     setReplyingTo(null);
     setHighlightedId(null);
+    pendingReadRef.current = false;
   }, [conversationId]);
 
   const typingNotifier = useMemo(
@@ -191,12 +194,36 @@ export default function ConversationView({ conversationId }) {
     };
   }, [conversationId, connectionEpoch, invited, markRead]);
 
+  useEffect(() => {
+    function flushPendingRead() {
+      if (!pendingReadRef.current) return;
+      if (document.visibilityState === 'visible' && document.hasFocus()) {
+        pendingReadRef.current = false;
+        markRead();
+      }
+    }
+    window.addEventListener('focus', flushPendingRead);
+    document.addEventListener('visibilitychange', flushPendingRead);
+    return () => {
+      window.removeEventListener('focus', flushPendingRead);
+      document.removeEventListener('visibilitychange', flushPendingRead);
+    };
+  }, [markRead]);
+
   useChatEvent('chat:message', (payload) => {
     if (payload?.conversationId !== conversationId || !payload.message) return;
     setMessages((prev) => mergeMessages(prev, [payload.message]));
     if (payload.message.sender !== meId) {
       stopTyping(payload.message.senderUser ? payload.message.sender : DIRECT_TYPIST);
-      markRead();
+      const isViewing =
+        typeof document === 'undefined' ||
+        (document.visibilityState === 'visible' && document.hasFocus());
+      if (isViewing) {
+        pendingReadRef.current = false;
+        markRead();
+      } else {
+        pendingReadRef.current = true;
+      }
     }
   });
 
@@ -298,23 +325,34 @@ export default function ConversationView({ conversationId }) {
     }
   }
 
-  async function reactToMessage(message, emoji) {
-    const previous = messagesRef.current;
-    setMessages((prev) => applyOptimisticReaction(prev, message._id, meId, emoji));
-    try {
-      const res = await api.chat.react(conversationId, message._id, emoji);
-      if (res?.data?.message) {
-        setMessages((prev) => mergeMessages(prev, [res.data.message]));
-      }
-    } catch (err) {
-      setMessages(previous);
-      pushToast(
-        err?.statusCode === 429
-          ? 'You are reacting too fast. Wait a moment.'
-          : 'Couldn’t update your reaction. Please try again.',
-        'danger'
-      );
-    }
+  function reactToMessage(message, emoji) {
+    const msgId = message._id;
+    const prevQueue = reactionQueueRef.current.get(msgId) || Promise.resolve();
+    const currentMsg = messagesRef.current.find((m) => m._id === msgId) || message;
+    const previousEmoji =
+      (currentMsg.reactions || []).find((r) => String(r.user) === meId)?.emoji ?? null;
+    setMessages((prev) => applyOptimisticReaction(prev, msgId, meId, emoji));
+
+    const next = prevQueue
+      .catch(() => {})
+      .then(async () => {
+        try {
+          const res = await api.chat.react(conversationId, msgId, emoji);
+          if (res?.data?.message) {
+            setMessages((prev) => mergeMessages(prev, [res.data.message]));
+          }
+        } catch (err) {
+          setMessages((prev) => applyOptimisticReaction(prev, msgId, meId, previousEmoji));
+          pushToast(
+            err?.statusCode === 429
+              ? 'You are reacting too fast. Wait a moment.'
+              : 'Couldn’t update your reaction. Please try again.',
+            'danger'
+          );
+        }
+      });
+    reactionQueueRef.current.set(msgId, next);
+    return next;
   }
 
   function jumpToMessage(targetId) {
@@ -567,9 +605,7 @@ export default function ConversationView({ conversationId }) {
         disabled={!canSend}
         allowImages
         replyingTo={replyingTo}
-        replyAuthorLabel={
-          replyingTo ? replyAuthorFor(replyingTo.sender, { composer: true }) : ''
-        }
+        replyAuthorLabel={replyingTo ? replyAuthorFor(replyingTo.sender, { composer: true }) : ''}
         onCancelReply={() => setReplyingTo(null)}
         onSend={(text, picture) => {
           const target = replyingTo;

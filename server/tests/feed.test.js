@@ -373,5 +373,22 @@ describe('Feed & Global Post Listings (B2)', () => {
 
     assert.equal(paged.length, 4);
     assert.equal(new Set(paged).size, 4);
+
+    // Ranked cursor includes anchor timestamp and rejects oversized seeds (H9)
+    const firstPage = await (
+      await fetch(`${baseUrl}/api/posts?sort=popular&limit=2&seed=anchor-seed`)
+    ).json();
+    const decoded = JSON.parse(
+      Buffer.from(firstPage.pagination.nextCursor, 'base64url').toString('utf8')
+    );
+    assert.equal(typeof decoded.t, 'number');
+    assert.ok(decoded.t > 0);
+
+    const badCursor = Buffer.from(
+      JSON.stringify({ m: 'ranked', s: 'x'.repeat(65), o: 0 }),
+      'utf8'
+    ).toString('base64url');
+    const badRes = await fetch(`${baseUrl}/api/posts?sort=popular&cursor=${badCursor}`);
+    assert.equal(badRes.status, 400);
   });
 });

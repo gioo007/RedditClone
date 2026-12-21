@@ -10,15 +10,17 @@ export function buildSocketAuth(getToken) {
 
 export function attachTokenRefresh(socket, { refresh, maxAttempts = 3 }) {
   let attempts = 0;
+  let disposed = false;
 
   socket.on('connect', () => {
     attempts = 0;
   });
   socket.on('connect_error', async (err) => {
-    if (err?.message !== 'unauthorized' || attempts >= maxAttempts) return;
+    if (disposed || err?.message !== 'unauthorized' || attempts >= maxAttempts) return;
     attempts += 1;
     try {
       await refresh();
+      if (disposed) return;
       socket.connect();
     } catch {
       return;
@@ -27,9 +29,12 @@ export function attachTokenRefresh(socket, { refresh, maxAttempts = 3 }) {
 
   return {
     retry() {
-      if (socket.connected || socket.active) return;
+      if (disposed || socket.connected || socket.active) return;
       attempts = 0;
       socket.connect();
+    },
+    dispose() {
+      disposed = true;
     },
   };
 }

@@ -125,6 +125,14 @@ export default function SearchPage() {
   }
 
   const totalCount = results.posts.length + results.communities.length + results.users.length;
+  const visibleCount =
+    tab === 'posts'
+      ? results.posts.length
+      : tab === 'communities'
+        ? results.communities.length
+        : tab === 'users'
+          ? results.users.length
+          : totalCount;
 
   return (
     <main className="mx-auto max-w-4xl space-y-5">
@@ -146,7 +154,7 @@ export default function SearchPage() {
       </form>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-xl border border-hive-border bg-hive-surface p-1">
+        <div className="flex max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-hive-border bg-hive-surface p-1">
           {[
             { id: 'all', label: `All (${totalCount})` },
             { id: 'posts', label: `Posts (${results.posts.length})` },
@@ -157,7 +165,7 @@ export default function SearchPage() {
               key={item.id}
               type="button"
               onClick={() => handleTabChange(item.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 tab === item.id
                   ? 'bg-hive-nectar text-hive-honey'
                   : 'text-hive-muted hover:text-hive-ink'
@@ -205,7 +213,7 @@ export default function SearchPage() {
             Retry
           </button>
         </div>
-      ) : totalCount === 0 ? (
+      ) : visibleCount === 0 ? (
         <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
           <h2 className="text-base font-bold text-hive-ink">No matches found</h2>
           <p className="mt-1 text-sm text-hive-muted">

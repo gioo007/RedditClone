@@ -83,7 +83,7 @@ export default function EditPostModal({ post, onClose, onSaved }) {
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-xl space-y-4 rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hivePop sm:p-6"
+        className="max-h-[90dvh] w-full max-w-xl space-y-4 overflow-y-auto overscroll-contain rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hivePop sm:p-6"
       >
         <div className="flex items-start justify-between gap-3 border-b border-hive-border pb-3.5">
           <div className="flex items-center gap-2.5">

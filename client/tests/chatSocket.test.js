@@ -117,4 +117,17 @@ describe('attachTokenRefresh', () => {
     retry();
     assert.equal(socket.connects, 0);
   });
+
+  it('dispose() prevents reconnect if refresh resolves after unmount/logout (H14)', async () => {
+    const socket = fakeSocket();
+    let resolveRefresh;
+    const { dispose } = attachTokenRefresh(socket, {
+      refresh: () => new Promise((resolve) => (resolveRefresh = resolve)),
+    });
+    const pending = socket.fire('connect_error', unauthorized);
+    dispose();
+    resolveRefresh();
+    await pending;
+    assert.equal(socket.connects, 0);
+  });
 });

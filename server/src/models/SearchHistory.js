@@ -18,7 +18,8 @@ const searchHistorySchema = new mongoose.Schema({
   },
 });
 
-export const SearchHistory = mongoose.model(
-  'SearchHistory',
-  searchHistorySchema
-);
+searchHistorySchema.index({ user: 1, query: 1 }, { unique: true });
+searchHistorySchema.index({ user: 1, searchedAt: -1 });
+
+export const SearchHistory =
+  mongoose.models.SearchHistory || mongoose.model('SearchHistory', searchHistorySchema);

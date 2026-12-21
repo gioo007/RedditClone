@@ -120,6 +120,7 @@ export async function startConversation({ userId, username, body, clientId }) {
               lastMessage,
               lastMessageAt: message.createdAt,
               [`unreadCounts.${recipientId}`]: 1,
+              [`unreadCounts.${userId}`]: 0,
             },
           },
           { session }
@@ -193,9 +194,12 @@ export async function sendMessage({
   let replyTargetId = null;
   if (replyTo) {
     const target = mongoose.isValidObjectId(replyTo)
-      ? await Message.findOne({ _id: replyTo, conversation: conversation._id }).select('_id')
+      ? await Message.findOne({ _id: replyTo, conversation: conversation._id }).select(
+          '_id deletedAt'
+        )
       : null;
     if (!target) throw ApiError.notFound('Reply target message not found');
+    if (target.deletedAt) throw ApiError.badRequest('Cannot reply to a deleted message');
     replyTargetId = target._id;
   }
 
@@ -298,7 +302,10 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
     { $set: { 'lastMessage.body': body } }
   );
 
-  const participantIds = conversation.participants.map(idOf);
+  const participantIds =
+    !isGroup(conversation) && conversation.status === 'ignored'
+      ? [idOf(conversation.requestedBy)]
+      : conversation.participants.map(idOf);
   for (const participantId of participantIds) {
     emitToUser(participantId, 'chat:message-updated', {
       conversationId: idOf(conversation),
@@ -390,7 +397,10 @@ export async function deleteMessage({ userId, conversationId, messageId }) {
     { $set: { 'lastMessage.body': '', 'lastMessage.image': false } }
   );
 
-  const participantIds = conversation.participants.map(idOf);
+  const participantIds =
+    !isGroup(conversation) && conversation.status === 'ignored'
+      ? [idOf(conversation.requestedBy)]
+      : conversation.participants.map(idOf);
   for (const participantId of participantIds) {
     emitToUser(participantId, 'chat:message-deleted', {
       conversationId: idOf(conversation),
@@ -515,11 +525,13 @@ export async function getMessageInfo({ userId, conversationId, messageId }) {
       info: {
         sentAt: message.createdAt,
         editedAt: message.editedAt || null,
-        recipients: countedRecipients(message, conversation).map((r) => ({
-          user: members.get(idOf(r.user)),
-          deliveredAt: r.deliveredAt,
-          readAt: r.readAt,
-        })),
+        recipients: countedRecipients(message, conversation)
+          .map((r) => ({
+            user: members.get(idOf(r.user)),
+            deliveredAt: r.deliveredAt,
+            readAt: r.readAt,
+          }))
+          .filter((r) => Boolean(r.user)),
       },
     };
   }
@@ -551,9 +563,12 @@ async function answerRequest({ userId, conversationId, nextStatus }) {
     throw ApiError.forbidden('Only the recipient can answer a chat request');
   }
 
-  if (nextStatus === 'accepted') await markMessagesSeen(conversation, userId);
-  const update = { $set: { status: nextStatus } };
-  if (nextStatus === 'accepted') update.$set[`unreadCounts.${userId}`] = 0;
+  const update = {
+    $set: {
+      status: nextStatus,
+      [`unreadCounts.${userId}`]: 0,
+    },
+  };
   const result = await Conversation.updateOne({ _id: conversation._id, status: 'pending' }, update);
   if (result.modifiedCount !== 1) {
     throw ApiError.badRequest(
@@ -562,6 +577,7 @@ async function answerRequest({ userId, conversationId, nextStatus }) {
         : 'This request cannot be ignored'
     );
   }
+  if (nextStatus === 'accepted') await markMessagesSeen(conversation, userId);
 
   const notify = nextStatus === 'accepted' ? conversation.participants.map(idOf) : [String(userId)];
   await emitConversationToParticipants(conversation._id, notify);

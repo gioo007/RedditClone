@@ -612,4 +612,31 @@ describe('Chat sockets: replies and reactions', () => {
     assert.ok(aUpdated.message.receipt);
     assert.equal('receipt' in bUpdated.message, false);
   });
+
+  it('editing or deleting in an ignored chat emits nothing to the ignoring recipient (H7)', async () => {
+    const alice = await makeUser('alice');
+    const bob = await makeUser('bob');
+    const start = await api('POST', '/chat/conversations', alice, {
+      username: 'bob',
+      body: 'original',
+      clientId: cid(),
+    });
+    const id = start.body.data.conversation._id;
+    const msgId = start.body.data.message._id;
+    await api('POST', `/chat/conversations/${id}/ignore`, bob);
+
+    const bobSocket = await connected(bob);
+    const noEdit = expectNone(bobSocket, 'chat:message-updated');
+    const noDel = expectNone(bobSocket, 'chat:message-deleted');
+    const noConv = expectNone(bobSocket, 'chat:conversation');
+
+    const edited = await api('PATCH', `/chat/conversations/${id}/messages/${msgId}`, alice, {
+      body: 'edited',
+    });
+    assert.equal(edited.status, 200);
+    const deleted = await api('DELETE', `/chat/conversations/${id}/messages/${msgId}`, alice);
+    assert.equal(deleted.status, 200);
+
+    await Promise.all([noEdit, noDel, noConv]);
+  });
 });

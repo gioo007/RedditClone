@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { User } from '../../models/User.js';
 import { verifyAccessToken } from '../../services/auth.service.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -18,6 +19,9 @@ async function resolveRequestUser(req) {
     throw ApiError.unauthorized('Invalid or expired authentication token');
   }
 
+  if (!mongoose.isValidObjectId(payload.sub)) {
+    throw ApiError.unauthorized('Invalid or expired authentication token');
+  }
   const user = await User.findById(payload.sub).select('_id username');
   if (!user) throw ApiError.unauthorized('Invalid or expired authentication token');
   return { _id: String(user._id), username: user.username };

@@ -77,7 +77,7 @@ export function formatPostDto(postDoc, userVote = 0) {
     downvoteCount: raw.downvoteCount ?? 0,
     commentCount: raw.commentCount ?? 0,
     userVote,
-    aiSummary: raw.aiSummary ?? null,
+    aiSummary: isDeleted || isRemoved ? null : (raw.aiSummary ?? null),
     isDeleted,
     isRemoved,
     removedReason: raw.removedReason ?? null,
@@ -279,6 +279,7 @@ export async function deletePost({ postId, userId }) {
 
   if (!post.isDeleted) {
     post.isDeleted = true;
+    post.aiSummary = null;
     await post.save();
     await withdrawNotifications({ postId: post._id });
   }
@@ -319,6 +320,7 @@ export async function moderateRemovePost({ postId, moderatorId, reason = null })
   const wasActive = !post.isDeleted && !post.isRemoved;
 
   post.isRemoved = true;
+  post.aiSummary = null;
   post.removedBy = moderatorId;
   post.removedReason = reason && reason.trim() ? reason.trim() : null;
 

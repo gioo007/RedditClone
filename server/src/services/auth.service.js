@@ -9,6 +9,7 @@ import {
 } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { PasswordResetCode } from '../models/PasswordResetCode.js';
 import { PendingSignup } from '../models/PendingSignup.js';
@@ -36,7 +37,7 @@ function hashRefreshToken(token) {
 }
 
 function issueAccessToken(userId) {
-  return jwt.sign({ sub: String(userId) }, env.jwtSecret, {
+  return jwt.sign({ sub: String(userId), typ: 'access' }, env.jwtSecret, {
     algorithm: 'HS256',
     expiresIn: '15m',
     issuer: env.jwtIssuer,
@@ -53,6 +54,9 @@ export function verifyAccessToken(token) {
   if (
     typeof payload === 'string' ||
     typeof payload.sub !== 'string' ||
+    !mongoose.isValidObjectId(payload.sub) ||
+    (payload.typ !== undefined && payload.typ !== 'access') ||
+    payload.purpose !== undefined ||
     !Number.isInteger(payload.iat) ||
     !Number.isInteger(payload.exp)
   ) {
@@ -189,22 +193,24 @@ export async function requestRegistrationCode(input) {
 export async function verifyRegistrationCode(email, submittedCode) {
   const normalizedEmail = email.trim().toLowerCase();
   const now = new Date();
-  const pending = await PendingSignup.findOne({
-    email: normalizedEmail,
-    expiresAt: { $gt: now },
-  });
+  const pending = await PendingSignup.findOneAndUpdate(
+    {
+      email: normalizedEmail,
+      expiresAt: { $gt: now },
+      attempts: { $lt: MAX_CODE_ATTEMPTS },
+    },
+    { $inc: { attempts: 1 } },
+    { new: true }
+  );
 
-  if (!pending || pending.attempts >= MAX_CODE_ATTEMPTS) {
+  if (!pending) {
     throw ApiError.badRequest(INVALID_CODE_MESSAGE);
   }
 
   const candidateHash = hashVerificationCode(normalizedEmail, 'signup', submittedCode.trim());
   if (!codesMatch(pending.codeHash, candidateHash)) {
-    const nextAttempts = pending.attempts + 1;
-    if (nextAttempts >= MAX_CODE_ATTEMPTS) {
+    if (pending.attempts >= MAX_CODE_ATTEMPTS) {
       await PendingSignup.deleteOne({ _id: pending._id });
-    } else {
-      await PendingSignup.updateOne({ _id: pending._id }, { $inc: { attempts: 1 } });
     }
     throw ApiError.badRequest(INVALID_CODE_MESSAGE);
   }
@@ -397,7 +403,7 @@ function issuePasswordResetToken(userId, codeId, purpose) {
       algorithm: 'HS256',
       expiresIn: '10m',
       issuer: env.jwtIssuer,
-      audience: env.jwtAudience,
+      audience: `${env.jwtAudience}:password_reset`,
     }
   );
 }
@@ -408,7 +414,7 @@ function verifyPasswordResetToken(token, expectedPurpose) {
     payload = jwt.verify(token, env.jwtSecret, {
       algorithms: ['HS256'],
       issuer: env.jwtIssuer,
-      audience: env.jwtAudience,
+      audience: `${env.jwtAudience}:password_reset`,
     });
   } catch {
     throw ApiError.badRequest(INVALID_RESET_TOKEN_MESSAGE);
@@ -449,31 +455,38 @@ async function createAndSendVerificationCode(user, purpose) {
 
 async function verifyCodeForUser(userId, purpose, submittedCode) {
   const now = new Date();
-  const record = await PasswordResetCode.findOne({
-    userId,
-    purpose,
-    usedAt: null,
-    expiresAt: { $gt: now },
-  }).sort({ createdAt: -1 });
+  const record = await PasswordResetCode.findOneAndUpdate(
+    {
+      userId,
+      purpose,
+      usedAt: null,
+      verifiedAt: null,
+      expiresAt: { $gt: now },
+      attempts: { $lt: MAX_CODE_ATTEMPTS },
+    },
+    { $inc: { attempts: 1 } },
+    { new: true, sort: { createdAt: -1 } }
+  );
 
-  if (!record || record.attempts >= MAX_CODE_ATTEMPTS) {
+  if (!record) {
     throw ApiError.badRequest(INVALID_CODE_MESSAGE);
   }
 
   const candidateHash = hashVerificationCode(userId, purpose, submittedCode);
   if (!codesMatch(record.codeHash, candidateHash)) {
-    const nextAttempts = record.attempts + 1;
-    await PasswordResetCode.updateOne(
-      { _id: record._id },
-      {
-        $inc: { attempts: 1 },
-        ...(nextAttempts >= MAX_CODE_ATTEMPTS ? { $set: { usedAt: now } } : {}),
-      }
-    );
+    if (record.attempts >= MAX_CODE_ATTEMPTS) {
+      await PasswordResetCode.updateOne({ _id: record._id }, { $set: { usedAt: now } });
+    }
     throw ApiError.badRequest(INVALID_CODE_MESSAGE);
   }
 
-  await PasswordResetCode.updateOne({ _id: record._id }, { $set: { verifiedAt: now } });
+  const claimed = await PasswordResetCode.updateOne(
+    { _id: record._id, verifiedAt: null },
+    { $set: { verifiedAt: now } }
+  );
+  if (claimed.modifiedCount !== 1) {
+    throw ApiError.badRequest(INVALID_CODE_MESSAGE);
+  }
   return issuePasswordResetToken(userId, record._id, purpose);
 }
 
@@ -712,6 +725,7 @@ function issueGoogleSignupToken({ sub, email, displayName, avatarUrl }) {
       email,
       displayName,
       avatarUrl,
+      typ: 'google_signup',
       purpose: 'google_signup',
     },
     env.jwtSecret,
@@ -719,7 +733,7 @@ function issueGoogleSignupToken({ sub, email, displayName, avatarUrl }) {
       algorithm: 'HS256',
       expiresIn: '10m',
       issuer: env.jwtIssuer,
-      audience: env.jwtAudience,
+      audience: `${env.jwtAudience}:google_signup`,
     }
   );
 }
@@ -730,7 +744,7 @@ function verifyGoogleSignupToken(token) {
     payload = jwt.verify(token, env.jwtSecret, {
       algorithms: ['HS256'],
       issuer: env.jwtIssuer,
-      audience: env.jwtAudience,
+      audience: `${env.jwtAudience}:google_signup`,
     });
   } catch {
     throw ApiError.badRequest(INVALID_GOOGLE_SIGNUP_TOKEN_MESSAGE);

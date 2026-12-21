@@ -130,7 +130,7 @@ export default function EditCommunityModal({ community, onClose, onSaved }) {
     >
       <form
         onSubmit={handleSubmit}
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-hive-border bg-hive-surface shadow-hivePop"
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-2xl border border-hive-border bg-hive-surface shadow-hivePop"
       >
         <div className="flex items-start justify-between gap-3 border-b border-hive-border px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">

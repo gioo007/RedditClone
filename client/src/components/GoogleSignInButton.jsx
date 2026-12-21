@@ -24,11 +24,24 @@ function loadGoogleIdentityScript() {
         resolve(window.google);
         return;
       }
-      existing.addEventListener('load', () => resolve(window.google), { once: true });
+      existing.addEventListener(
+        'load',
+        () => {
+          if (window.google?.accounts?.id) {
+            resolve(window.google);
+          } else {
+            gsiLoadPromise = null;
+            existing.remove();
+            reject(new Error('Google Sign-In did not initialize'));
+          }
+        },
+        { once: true }
+      );
       existing.addEventListener(
         'error',
         () => {
           gsiLoadPromise = null;
+          existing.remove();
           reject(new Error('Failed to load Google Sign-In'));
         },
         { once: true }
@@ -45,6 +58,7 @@ function loadGoogleIdentityScript() {
         resolve(window.google);
       } else {
         gsiLoadPromise = null;
+        script.remove();
         reject(new Error('Google Sign-In did not initialize'));
       }
     };
@@ -73,6 +87,7 @@ export default function GoogleSignInButton({
   const onCredentialRef = useRef(onCredential);
   const onErrorRef = useRef(onError);
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   onCredentialRef.current = onCredential;
   onErrorRef.current = onError;
@@ -82,6 +97,7 @@ export default function GoogleSignInButton({
 
     let cancelled = false;
     setReady(false);
+    setFailed(false);
 
     loadGoogleIdentityScript()
       .then((google) => {
@@ -119,6 +135,7 @@ export default function GoogleSignInButton({
       })
       .catch(() => {
         if (!cancelled) {
+          setFailed(true);
           onErrorRef.current?.('Unable to load Google Sign-In right now.');
         }
       });
@@ -140,9 +157,9 @@ export default function GoogleSignInButton({
       <div
         ref={wrapperRef}
         className={`auth-google-wrap${disabled ? ' auth-google-disabled' : ''}`}
-        aria-busy={!ready}
+        aria-busy={!ready && !failed}
       >
-        {!ready && (
+        {!ready && !failed && (
           <div className="auth-google-skeleton" aria-hidden="true">
             Loading Google Sign-In…
           </div>

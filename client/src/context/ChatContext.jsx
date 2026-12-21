@@ -77,7 +77,8 @@ export function ChatProvider({ children }) {
     });
     socket.on('disconnect', () => setConnected(false));
     socket.on('connect_error', () => setConnected(false));
-    retryRef.current = attachTokenRefresh(socket, { refresh: refreshAccessToken }).retry;
+    const tokenRefresh = attachTokenRefresh(socket, { refresh: refreshAccessToken });
+    retryRef.current = tokenRefresh.retry;
     socket.on('chat:unread', (data) => {
       if (data) setUnread(data);
     });
@@ -85,6 +86,7 @@ export function ChatProvider({ children }) {
     socket.connect();
 
     return () => {
+      tokenRefresh.dispose();
       socket.removeAllListeners();
       socket.disconnect();
       socketRef.current = null;

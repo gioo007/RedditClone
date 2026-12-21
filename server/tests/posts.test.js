@@ -118,17 +118,28 @@ describe('Posts Component (#5)', () => {
         updatedAt: new Date().toISOString(),
       };
 
-      const deletedDto = formatPostDto({ ...baseDoc, isDeleted: true }, 1);
+      const deletedDto = formatPostDto(
+        { ...baseDoc, isDeleted: true, aiSummary: { text: 'Sensitive summary' } },
+        1
+      );
       assert.equal(deletedDto.content, '[deleted]');
       assert.equal(deletedDto.linkUrl, '');
+      assert.equal(deletedDto.aiSummary, null);
       assert.equal(deletedDto.userVote, 1);
 
       const removedDto = formatPostDto(
-        { ...baseDoc, isDeleted: true, isRemoved: true, removedReason: 'Rule 1' },
+        {
+          ...baseDoc,
+          isDeleted: true,
+          isRemoved: true,
+          removedReason: 'Rule 1',
+          aiSummary: { text: 'Sensitive summary' },
+        },
         0
       );
       assert.equal(removedDto.content, '[removed by moderator]');
       assert.equal(removedDto.linkUrl, '');
+      assert.equal(removedDto.aiSummary, null);
       assert.equal(removedDto.removedReason, 'Rule 1');
     });
 
