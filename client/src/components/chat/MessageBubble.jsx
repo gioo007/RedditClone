@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatTimeAgo } from '../../utils/formatters.js';
+import ChatImage from './ChatImage.jsx';
 
-/**
- * Small menu at the mouse position, closed by Escape, a click elsewhere, scrolling or resizing.
- */
 const MAX_MESSAGE_LENGTH = 2000;
 
 const TICKS = {
@@ -12,7 +10,6 @@ const TICKS = {
   seen: { marks: '✓✓', label: 'Seen', className: 'font-bold text-hive-honey' },
 };
 
-/** ✓ sent, ✓✓ delivered, honey ✓✓ seen. */
 function Ticks({ receipt }) {
   const tick = TICKS[receipt];
   if (!tick) return null;
@@ -47,7 +44,6 @@ function BubbleMenu({ x, y, onInfo, onEdit, onDelete, onClose }) {
     };
   }, [onClose]);
 
-  // Keep the menu on screen near the right and bottom edges.
   const left = Math.min(x, window.innerWidth - 170);
   const top = Math.min(y, window.innerHeight - 136);
   const itemClass =
@@ -97,10 +93,6 @@ function BubbleMenu({ x, y, onInfo, onEdit, onDelete, onClose }) {
   );
 }
 
-/**
- * Inline editor that replaces the bubble. Enter saves, Shift+Enter adds a line, Escape cancels.
- * `onSave(text)` resolves to true when saved; on false the editor stays open.
- */
 function BubbleEditor({ initial, onSave, onCancel }) {
   const [text, setText] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -164,7 +156,6 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
   const [menu, setMenu] = useState(null);
   const [editing, setEditing] = useState(false);
   const status = message.failed ? 'failed' : message.pending ? 'pending' : 'sent';
-  // Only your own, delivered, not-yet-deleted messages have the menu.
   const hasMenu =
     own && status === 'sent' && !message.deleted && Boolean(onInfo && onEdit && onDelete);
 
@@ -195,7 +186,9 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
           <div
             onContextMenu={handleContextMenu}
             title={hasMenu ? 'Right-click for options' : undefined}
-            className={`whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] ${
+            className={`whitespace-pre-wrap break-words rounded-2xl text-sm leading-relaxed [overflow-wrap:anywhere] ${
+              message.image ? 'p-1.5' : 'px-3.5 py-2'
+            } ${
               own
                 ? 'rounded-br-md bg-hive-honey text-[#FFFDF8] dark:text-[#1F170E]'
                 : 'rounded-bl-md bg-hive-recessed text-hive-ink'
@@ -203,7 +196,12 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
               status === 'failed' ? 'ring-2 ring-red-500/70' : ''
             }`}
           >
-            {message.body}
+            {message.image && <ChatImage message={message} />}
+            {message.image && message.body ? (
+              <p className="max-w-[260px] px-2 pb-0.5 pt-1.5">{message.body}</p>
+            ) : (
+              message.body
+            )}
           </div>
         )}
         <div className="mt-1 flex items-center gap-2 px-1 text-[11px] text-hive-muted">

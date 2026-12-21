@@ -1,10 +1,3 @@
-/**
- * Chat across two backend processes that share MongoDB and Redis, like the two-server
- * Docker setup (server-1 / server-2 behind Nginx). Alice is connected to server A and
- * Bob to server B; events must still reach the other person.
- *
- * Needs a Redis server: set TEST_REDIS_URL (CI provides one). Skipped otherwise.
- */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -62,12 +55,8 @@ async function startServer(mongoUri) {
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`server exited early:\n${output}`);
-    try {
-      const res = await fetch(`${origin}/api/health`);
-      if (res.ok) return origin;
-    } catch {
-      // not listening yet
-    }
+    const res = await fetch(`${origin}/api/health`).catch(() => null);
+    if (res?.ok) return origin;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`server did not start:\n${output}`);

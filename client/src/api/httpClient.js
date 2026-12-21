@@ -124,10 +124,6 @@ async function refreshAccessTokenSingleFlight() {
   return refreshInFlight;
 }
 
-/**
- * Refresh the access token using the refresh cookie (shared single-flight request).
- * Used by the chat socket when its handshake is refused because the token expired.
- */
 export function refreshAccessToken() {
   return refreshAccessTokenSingleFlight();
 }

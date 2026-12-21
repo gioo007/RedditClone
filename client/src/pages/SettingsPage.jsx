@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
+import { soundPlayer } from '../utils/sounds.js';
 
 function ToggleRow({ id, title, description, checked, onChange }) {
   return (
@@ -54,9 +55,15 @@ export default function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { logout } = useAuth();
-  const { activeUser, isAuthenticated, updateCurrentProfile, pushToast } = useHive();
-  const { prefs, updatePrefs, updateNotificationPref, updatePrivacyPref, resetPrefs } =
-    usePreferences();
+  const { activeUser, isAuthenticated, updateCurrentProfile, updateNotificationPref, pushToast } =
+    useHive();
+  const { prefs, updatePrefs, updateSoundPref, updatePrivacyPref, resetPrefs } = usePreferences();
+  const notificationPrefs = {
+    replies: true,
+    upvotes: true,
+    mentions: true,
+    ...activeUser?.notificationPrefs,
+  };
 
   const initialTab = SETTINGS_TABS.some((t) => t.id === searchParams.get('tab'))
     ? searchParams.get('tab')
@@ -514,34 +521,66 @@ export default function SettingsPage() {
                 <p className="mt-0.5 text-xs text-hive-muted">
                   Choose which hive interactions show up in your notifications tray.
                 </p>
-                <div className="mt-3 divide-y divide-hive-border">
+                {!isAuthenticated && (
+                  <p className="mt-3 text-sm text-hive-secondary">
+                    <Link to="/login" className="font-bold text-hive-honey hover:underline">
+                      Sign in
+                    </Link>{' '}
+                    to choose your notifications.
+                  </p>
+                )}
+                {isAuthenticated && (
+                  <div className="mt-3 divide-y divide-hive-border">
+                    <ToggleRow
+                      id="notif-replies"
+                      title="Comment Replies"
+                      description="Notify me when someone replies to my posts or comments."
+                      checked={notificationPrefs.replies}
+                      onChange={(v) => updateNotificationPref('replies', v)}
+                    />
+                    <ToggleRow
+                      id="notif-upvotes"
+                      title="Nectar Milestones"
+                      description="Celebrate when your posts reach upvote milestones."
+                      checked={notificationPrefs.upvotes}
+                      onChange={(v) => updateNotificationPref('upvotes', v)}
+                    />
+                    <ToggleRow
+                      id="notif-mentions"
+                      title="Username Mentions"
+                      description="Alert me whenever someone tags u/username in a thread."
+                      checked={notificationPrefs.mentions}
+                      onChange={(v) => updateNotificationPref('mentions', v)}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6">
+                <h2 className="text-base font-extrabold text-hive-ink">Sounds</h2>
+                <p className="mt-0.5 text-xs text-hive-muted">
+                  Saved in this browser. Turn one on to hear it.
+                </p>
+                <div className="mt-2 divide-y divide-hive-border">
                   <ToggleRow
-                    id="notif-replies"
-                    title="Comment Replies"
-                    description="Notify me when someone replies to my posts or comments."
-                    checked={prefs.notifications.replies}
-                    onChange={(v) => updateNotificationPref('replies', v)}
+                    id="sound-notifications"
+                    title="Notification sound"
+                    description="Play a bell when a new notification arrives."
+                    checked={prefs.sounds.notifications}
+                    onChange={(v) => {
+                      updateSoundPref('notifications', v);
+                      if (v) soundPlayer.play('notification');
+                    }}
                   />
                   <ToggleRow
-                    id="notif-upvotes"
-                    title="Nectar Milestones"
-                    description="Celebrate when your posts reach upvote milestones."
-                    checked={prefs.notifications.upvotes}
-                    onChange={(v) => updateNotificationPref('upvotes', v)}
-                  />
-                  <ToggleRow
-                    id="notif-mentions"
-                    title="Username Mentions"
-                    description="Alert me whenever someone tags u/username in a thread."
-                    checked={prefs.notifications.mentions}
-                    onChange={(v) => updateNotificationPref('mentions', v)}
-                  />
-                  <ToggleRow
-                    id="notif-digest"
-                    title="Weekly Hive Digest"
-                    description="Send a curated weekly summary of top threads from your joined hives."
-                    checked={prefs.notifications.hiveDigest}
-                    onChange={(v) => updateNotificationPref('hiveDigest', v)}
+                    id="sound-chat"
+                    title="Chat sound"
+                    description="Play a short sound for new messages, except in the chat you are reading."
+                    checked={prefs.sounds.chat}
+                    onChange={(v) => {
+                      updateSoundPref('chat', v);
+                      if (v) soundPlayer.play('chat');
+                    }}
                   />
                 </div>
               </div>

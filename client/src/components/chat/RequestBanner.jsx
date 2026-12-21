@@ -1,6 +1,3 @@
-/**
- * Shown above the messages while a chat request is not accepted.
- */
 export default function RequestBanner({ conversation, busy, onAccept, onIgnore }) {
   const name = conversation.otherUser?.username || 'someone';
 

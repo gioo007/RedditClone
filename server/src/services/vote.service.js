@@ -4,6 +4,7 @@ import { Post } from '../models/Post.js';
 import { Comment } from '../models/Comment.js';
 import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
+import { notifyPostMilestone } from './notification.service.js';
 
 const DUPLICATE_KEY_ERROR = 11000;
 const MAX_RETRIES = 3;
@@ -202,12 +203,15 @@ export async function castVote({ userId, targetType = 'Post', targetId, value })
  * Casts a vote on a post.
  */
 export async function castPostVote(userId, postId, value) {
-  return castVote({
+  const result = await castVote({
     userId,
     targetType: 'Post',
     targetId: postId,
     value,
   });
+
+  if (value === 1) await notifyPostMilestone({ postId, upvoteCount: result.upvoteCount });
+  return result;
 }
 
 /**

@@ -1,10 +1,3 @@
-/**
- * Turns keystrokes into a few "typing" / "stopped" signals for the other person.
- * - The first keystroke sends "typing"; more keystrokes repeat it at most every `resendMs`,
- *   so the other side (which hides the indicator after a few seconds of silence) keeps it.
- * - `idleMs` without a keystroke, or `stop()` (message sent, box cleared, chat closed),
- *   sends "stopped" once.
- */
 export function createTypingNotifier({
   send,
   resendMs = 2500,

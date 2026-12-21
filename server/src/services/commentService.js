@@ -1,5 +1,10 @@
 import { Comment, Community, MAX_COMMENT_DEPTH, Post } from '../models/index.js';
 import { ApiError } from '../utils/ApiError.js';
+import {
+  notifyCommentCreated,
+  notifyMentions,
+  withdrawNotifications,
+} from './notification.service.js';
 import { castCommentVote, getUserVotesMap } from './vote.service.js';
 
 const AUTHOR_SELECT = 'username displayName avatarUrl';
@@ -95,7 +100,7 @@ export async function listCommentsByPost({ postId, sort = 'top', userId = null }
 }
 
 export async function createComment({ postId, userId, content, parentCommentId = null }) {
-  const post = await Post.findById(postId).select('_id community isDeleted isRemoved').lean();
+  const post = await Post.findById(postId).select('_id author community isDeleted isRemoved').lean();
   if (!post) {
     throw ApiError.notFound('Post not found');
   }
@@ -105,10 +110,11 @@ export async function createComment({ postId, userId, content, parentCommentId =
 
   let depth = 0;
   let parentRef = null;
+  let replyTo = post;
 
   if (parentCommentId) {
     const parent = await Comment.findById(parentCommentId)
-      .select('_id post depth isDeleted isRemoved')
+      .select('_id author post depth isDeleted isRemoved')
       .lean();
     if (!parent) {
       throw ApiError.notFound('Parent comment not found');
@@ -124,6 +130,7 @@ export async function createComment({ postId, userId, content, parentCommentId =
     }
     depth = parent.depth + 1;
     parentRef = parent._id;
+    replyTo = parent;
   }
 
   const created = await Comment.create({
@@ -136,6 +143,12 @@ export async function createComment({ postId, userId, content, parentCommentId =
   });
 
   await Post.updateOne({ _id: post._id }, { $inc: { commentCount: 1 } });
+  await notifyCommentCreated({
+    comment: created,
+    authorId: userId,
+    replyTo,
+    target: parentRef ? 'comment' : 'post',
+  });
   await created.populate('author', AUTHOR_SELECT);
 
   return formatComment(created, 0);
@@ -153,9 +166,17 @@ export async function updateComment({ commentId, userId, content }) {
     throw ApiError.badRequest('Cannot edit a deleted or removed comment');
   }
 
+  const previous = comment.content;
   comment.content = content;
   comment.editedAt = new Date();
   await comment.save();
+  await notifyMentions({
+    text: content,
+    previous,
+    authorId: userId,
+    postId: comment.post,
+    commentId: comment._id,
+  });
 
   const votesMap = await getUserVotesMap({
     userId,
@@ -179,6 +200,7 @@ export async function deleteOwnComment({ commentId, userId }) {
   if (!comment.isDeleted) {
     comment.isDeleted = true;
     await comment.save();
+    await withdrawNotifications({ commentId: comment._id });
   }
 
   if (wasActive) {
@@ -210,6 +232,7 @@ export async function removeCommentAsModerator({ commentId, userId, reason = nul
   comment.removedBy = userId;
   comment.removedReason = reason || null;
   await comment.save();
+  await withdrawNotifications({ commentId: comment._id });
 
   if (wasActive) {
     await Post.updateOne(

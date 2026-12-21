@@ -15,11 +15,6 @@ import { useAuth } from './AuthContext.jsx';
 const ChatContext = createContext(null);
 const EMPTY_UNREAD = { chats: 0, requests: 0 };
 
-/**
- * Owns the one chat socket for the logged-in user and the navbar badge numbers.
- * Screens use `subscribe(event, handler)` for live events and refetch when
- * `connectionEpoch` changes, so nothing is missed while the socket was down.
- */
 export function ChatProvider({ children }) {
   const { token } = useAuth();
   const isLoggedIn = Boolean(token);
@@ -38,7 +33,7 @@ export function ChatProvider({ children }) {
       const res = await api.chat.unread();
       if (res?.data) setUnread(res.data);
     } catch {
-      // The badge is best-effort; the next event or reconnect refreshes it.
+      return;
     }
   }, [enabled]);
 
@@ -53,7 +48,6 @@ export function ChatProvider({ children }) {
     };
   }, []);
 
-  // The one thing the client sends over the socket; dropped while disconnected.
   const sendTyping = useCallback((conversationId, typing) => {
     const socket = socketRef.current;
     if (socket?.connected) socket.emit('chat:typing', { conversationId, typing });
@@ -73,7 +67,6 @@ export function ChatProvider({ children }) {
     });
     socketRef.current = socket;
 
-    // Attach listeners registered before the socket existed.
     for (const [event, handlers] of listenersRef.current.entries()) {
       for (const handler of handlers) socket.on(event, handler);
     }
@@ -99,7 +92,6 @@ export function ChatProvider({ children }) {
     };
   }, [enabled]);
 
-  // A new access token (from any refreshed request) brings back a socket that gave up.
   useEffect(() => {
     if (token) retryRef.current?.();
   }, [token]);
@@ -131,9 +123,6 @@ export function useChat() {
   return ctx;
 }
 
-/**
- * Listen to one chat socket event while the component is mounted.
- */
 export function useChatEvent(event, handler) {
   const { subscribe } = useChat();
   const handlerRef = useRef(handler);

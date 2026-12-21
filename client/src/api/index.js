@@ -16,6 +16,8 @@ export const api = {
   users: {
     getProfile: (username) => apiRequest(`/users/${encodeURIComponent(username)}`),
     updateMe: (payload) => apiRequest('/users/me', { method: 'PATCH', body: payload }),
+    listSaved: (params) => apiRequest('/users/me/saved', { params }),
+    listSavedIds: () => apiRequest('/users/me/saved/ids'),
     listPosts: (username, params) =>
       apiRequest(`/users/${encodeURIComponent(username)}/posts`, { params }),
     listComments: (username, params) =>
@@ -49,6 +51,8 @@ export const api = {
     moderatorRemove: (id, reason) =>
       apiRequest(`/posts/${id}/remove`, { method: 'POST', body: reason ? { reason } : {} }),
     vote: (id, value) => apiRequest(`/posts/${id}/vote`, { method: 'PUT', body: { value } }),
+    save: (id) => apiRequest(`/posts/${id}/save`, { method: 'PUT' }),
+    unsave: (id) => apiRequest(`/posts/${id}/save`, { method: 'DELETE' }),
     summarize: (id) => apiRequest(`/posts/${id}/summary`, { method: 'POST' }),
   },
   comments: {
@@ -65,6 +69,11 @@ export const api = {
   search: {
     query: (params, options = {}) => apiRequest('/search', { params, ...options }),
   },
+  notifications: {
+    list: (params) => apiRequest('/notifications', { params }),
+    markRead: (id) => apiRequest(`/notifications/${id}/read`, { method: 'POST' }),
+    markAllRead: () => apiRequest('/notifications/read-all', { method: 'POST' }),
+  },
   chat: {
     listConversations: (params, options = {}) =>
       apiRequest('/chat/conversations', { params, ...options }),
@@ -75,6 +84,7 @@ export const api = {
     start: (payload) => apiRequest('/chat/conversations', { method: 'POST', body: payload }),
     send: (id, payload) =>
       apiRequest(`/chat/conversations/${id}/messages`, { method: 'POST', body: payload }),
+    image: (id, messageId) => apiRequest(`/chat/conversations/${id}/messages/${messageId}/image`),
     messageInfo: (id, messageId) => apiRequest(`/chat/conversations/${id}/messages/${messageId}`),
     editMessage: (id, messageId, body) =>
       apiRequest(`/chat/conversations/${id}/messages/${messageId}`, {

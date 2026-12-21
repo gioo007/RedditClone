@@ -6,6 +6,7 @@ import { useChat } from '../context/ChatContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
 import { formatCompact, formatTimeAgo } from '../utils/formatters.js';
+import { notificationLink, notificationText } from '../utils/notifications.js';
 import HexAvatar from './HexAvatar.jsx';
 import {
   BellIcon,
@@ -21,6 +22,7 @@ import {
   SearchIcon,
   SettingsIcon,
   SunIcon,
+  TrophyIcon,
   UserIcon,
 } from './Icons.jsx';
 
@@ -33,6 +35,9 @@ export default function Navbar({ onOpenMobileMenu }) {
     isAuthenticated,
     notifications,
     unreadCount,
+    hasOlderNotifications,
+    loadingOlderNotifications,
+    loadOlderNotifications,
     markAllNotificationsRead,
     markNotificationRead,
     pushToast,
@@ -347,7 +352,7 @@ export default function Navbar({ onOpenMobileMenu }) {
                   <BellIcon className="h-[18px] w-[18px]" />
                   {unreadCount > 0 && (
                     <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-hive-honey px-1 text-[10px] font-extrabold text-[#FFFDF8] dark:text-[#1F170E]">
-                      {unreadCount}
+                      {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
                 </button>
@@ -376,20 +381,32 @@ export default function Navbar({ onOpenMobileMenu }) {
                       <div className="max-h-80 divide-y divide-hive-border/60 overflow-y-auto">
                         {notifications.map((item) => (
                           <Link
-                            key={item.id}
-                            to={`/post/${item.postId}`}
+                            key={item._id}
+                            to={notificationLink(item)}
                             onClick={() => {
-                              markNotificationRead(item.id);
+                              if (!item.read) markNotificationRead(item._id);
                               setNotifOpen(false);
                             }}
                             className={`flex items-start gap-3 px-4 py-3 text-xs transition hover:bg-hive-nectarSoft ${
                               item.read ? 'opacity-80' : 'bg-hive-nectarSoft/60'
                             }`}
                           >
-                            <HexAvatar name={item.actor} size="xs" className="mt-0.5" />
+                            {item.actor ? (
+                              <HexAvatar
+                                name={item.actor.displayName || item.actor.username}
+                                src={item.actor.avatarUrl}
+                                size="xs"
+                                className="mt-0.5"
+                              />
+                            ) : (
+                              <TrophyIcon className="mt-0.5 h-6 w-6 shrink-0 text-hive-honey" />
+                            )}
                             <div className="min-w-0 flex-1">
                               <p className="leading-snug text-hive-ink">
-                                <span className="font-bold">u/{item.actor}</span> {item.message}
+                                {item.actor && (
+                                  <span className="font-bold">u/{item.actor.username} </span>
+                                )}
+                                {notificationText(item)}
                               </p>
                               <p className="mt-1 text-[11px] text-hive-muted">
                                 {formatTimeAgo(item.createdAt)}
@@ -400,6 +417,16 @@ export default function Navbar({ onOpenMobileMenu }) {
                             )}
                           </Link>
                         ))}
+                        {hasOlderNotifications && (
+                          <button
+                            type="button"
+                            onClick={loadOlderNotifications}
+                            disabled={loadingOlderNotifications}
+                            className="w-full px-4 py-3 text-xs font-bold text-hive-honey hover:bg-hive-nectarSoft disabled:opacity-50"
+                          >
+                            {loadingOlderNotifications ? 'Loading…' : 'Show older'}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

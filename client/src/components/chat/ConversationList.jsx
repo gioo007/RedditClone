@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { previewText } from '../../utils/chatImage.js';
 import { formatTimeAgo } from '../../utils/formatters.js';
 import HexAvatar from '../HexAvatar.jsx';
 
@@ -12,7 +13,7 @@ function Preview({ conversation, meId }) {
   return (
     <span>
       {prefix}
-      {last.deleted ? <span className="italic">Message deleted</span> : last.body}
+      {last.deleted ? <span className="italic">Message deleted</span> : previewText(last)}
     </span>
   );
 }
