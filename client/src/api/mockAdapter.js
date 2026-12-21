@@ -643,7 +643,7 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     if (!post) mockNotFound('Post not found');
     const cached = Boolean(post.aiSummary?.text);
     if (!cached) {
-      const snippet = (post.content || post.linkUrl || post.imageUrl || post.title).slice(0, 150);
+      const snippet = (post.content || post.linkUrl || post.title).slice(0, 150);
       post.aiSummary = {
         text: `Key takeaway from "${post.title}": ${snippet}${snippet.length >= 150 ? '…' : ''}`,
         generatedAt: new Date().toISOString(),
