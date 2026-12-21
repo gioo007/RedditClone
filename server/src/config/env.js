@@ -37,8 +37,8 @@ export const env = {
   jwtAudience: process.env.JWT_AUDIENCE || 'reddit-clone-client',
   refreshTokenCookieName: 'reddit_clone_refresh',
   aiApiKey: process.env.AI_API_KEY || '',
-  aiModel: process.env.AI_MODEL || 'gemini-2.5-flash',
-  aiFallbackModels: (process.env.AI_FALLBACK_MODELS ?? 'gemini-2.5-flash-lite')
+  aiModel: process.env.AI_MODEL || 'gemini-3.5-flash-lite',
+  aiFallbackModels: (process.env.AI_FALLBACK_MODELS ?? 'gemini-3.6-flash')
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean),

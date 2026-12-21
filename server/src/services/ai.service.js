@@ -402,27 +402,125 @@ async function callGeminiGenerateContent({ url, apiKey, userParts, fetchImpl = f
         ],
         generationConfig: {
           temperature: 0.3,
-          maxOutputTokens: 512,
+          maxOutputTokens: 1024,
         },
       }),
       signal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
     if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-      throw ApiError.aiServiceError('AI summarization request timed out');
+      return { ok: false, status: 504, _timeout: true, _errorMessage: 'Request timed out' };
     }
-    throw ApiError.aiServiceError('Failed to reach AI summarization service');
+    return {
+      ok: false,
+      status: 0,
+      _networkError: true,
+      _errorMessage: err?.message || 'Failed to reach Gemini API',
+    };
   }
 
   return response;
 }
 
-const FALLBACK_RETRY_STATUSES = new Set([404, 429, 503]);
+const FALLBACK_RETRY_STATUSES = new Set([0, 404, 429, 503, 504]);
 
 function buildModelCandidates() {
-  const primary = env.aiModel || 'gemini-2.5-flash';
+  const primary = env.aiModel || 'gemini-3.5-flash-lite';
   const fallbacks = Array.isArray(env.aiFallbackModels) ? env.aiFallbackModels : [];
   return [...new Set([primary, ...fallbacks].filter(Boolean))];
+}
+
+async function extractUpstreamError(response) {
+  if (!response) return { upstreamMessage: '', upstreamCode: '' };
+  if (response._timeout || response._networkError) {
+    return { upstreamMessage: response._errorMessage || '', upstreamCode: '' };
+  }
+  try {
+    const rawText = await response.text();
+    if (!rawText) return { upstreamMessage: '', upstreamCode: '' };
+    try {
+      const parsed = JSON.parse(rawText);
+      const errObj = parsed?.error || {};
+      return {
+        upstreamMessage: String(errObj.message || '').trim().slice(0, 300),
+        upstreamCode: String(errObj.status || errObj.code || '').trim(),
+      };
+    } catch {
+      return { upstreamMessage: rawText.trim().slice(0, 300), upstreamCode: '' };
+    }
+  } catch {
+    return { upstreamMessage: '', upstreamCode: '' };
+  }
+}
+
+function buildUpstreamApiError({ status, model, upstreamMessage, upstreamCode, attemptedModels }) {
+  const details = [
+    { field: 'model', message: model },
+    { field: 'upstreamStatus', message: String(status || 'network_error') },
+    ...(upstreamCode ? [{ field: 'upstreamCode', message: upstreamCode }] : []),
+    ...(upstreamMessage ? [{ field: 'upstreamMessage', message: upstreamMessage }] : []),
+    ...(attemptedModels.length > 1
+      ? [{ field: 'attemptedModels', message: attemptedModels.join(', ') }]
+      : []),
+  ];
+
+  const suffix = upstreamMessage ? `: ${upstreamMessage}` : '';
+
+  if (status === 504) {
+    return new ApiError(
+      504,
+      'AI_TIMEOUT',
+      `AI summarization timed out (model: ${model})${suffix}`,
+      details
+    );
+  }
+  if (status === 429) {
+    return new ApiError(
+      429,
+      'AI_UPSTREAM_RATE_LIMITED',
+      `Gemini API quota/rate limit exceeded (HTTP 429, model: ${model})${suffix}`,
+      details
+    );
+  }
+  if (status === 503) {
+    return new ApiError(
+      503,
+      'AI_UPSTREAM_UNAVAILABLE',
+      `Gemini API temporarily overloaded (HTTP 503, model: ${model})${suffix}`,
+      details
+    );
+  }
+  if (status === 401 || status === 403) {
+    return new ApiError(
+      503,
+      'AI_AUTH_ERROR',
+      `Gemini API authentication failed (HTTP ${status}, model: ${model})${suffix}`,
+      details
+    );
+  }
+  if (status === 404) {
+    return new ApiError(
+      503,
+      'AI_MODEL_NOT_FOUND',
+      `Gemini model unavailable (HTTP 404, model: ${model})${suffix}`,
+      details
+    );
+  }
+  if (status === 400) {
+    return new ApiError(
+      502,
+      'AI_UPSTREAM_BAD_REQUEST',
+      `Gemini API rejected request (HTTP 400, model: ${model})${suffix}`,
+      details
+    );
+  }
+
+  return new ApiError(
+    502,
+    'AI_SERVICE_ERROR',
+    `Gemini API error (HTTP ${status || 'network'}, model: ${model})${suffix}`,
+    details
+  );
 }
 
 export async function defaultGeneratePostSummary(
@@ -433,7 +531,11 @@ export async function defaultGeneratePostSummary(
   const models = buildModelCandidates();
 
   if (!apiKey) {
-    throw ApiError.aiServiceError('AI summarization service is not configured on the server');
+    throw new ApiError(
+      503,
+      'AI_NOT_CONFIGURED',
+      'AI summarization service is not configured on the server (missing AI_API_KEY)'
+    );
   }
 
   const { prompt } = preparePostSummaryInput(postInput);
@@ -467,11 +569,13 @@ export async function defaultGeneratePostSummary(
 
   let response = null;
   let usedModel = models[0];
+  const attemptedModels = [];
 
   for (let i = 0; i < models.length; i += 1) {
     const candidateModel = models[i];
     const url = `${GEMINI_API_BASE}/${encodeURIComponent(candidateModel)}:generateContent`;
     usedModel = candidateModel;
+    attemptedModels.push(candidateModel);
 
     response = await callGeminiGenerateContent({
       url,
@@ -501,19 +605,30 @@ export async function defaultGeneratePostSummary(
   }
 
   if (!response?.ok) {
-    throw ApiError.aiServiceError(
-      `AI summarization service returned an upstream error (HTTP ${response?.status ?? 'unknown'})`
-    );
+    const { upstreamMessage, upstreamCode } = await extractUpstreamError(response);
+    if (env.nodeEnv !== 'test') {
+      console.error(
+        `[ai-summary] Upstream failure | model=${usedModel} | status=${response?.status ?? 'unknown'} | code=${upstreamCode || 'none'} | message=${upstreamMessage || 'none'}`
+      );
+    }
+    throw buildUpstreamApiError({
+      status: response?.status ?? 0,
+      model: usedModel,
+      upstreamMessage,
+      upstreamCode,
+      attemptedModels,
+    });
   }
 
   let payload;
   try {
     payload = await response.json();
   } catch {
-    throw ApiError.aiServiceError('AI summarization service returned an invalid response');
+    throw ApiError.aiServiceError(`Gemini API returned invalid JSON (model: ${usedModel})`);
   }
 
-  const parts = payload?.candidates?.[0]?.content?.parts;
+  const candidate = payload?.candidates?.[0];
+  const parts = candidate?.content?.parts;
   const text = Array.isArray(parts)
     ? parts
         .filter((part) => !part?.thought && typeof part?.text === 'string')
@@ -523,7 +638,21 @@ export async function defaultGeneratePostSummary(
     : '';
 
   if (!text) {
-    throw ApiError.aiServiceError('AI summarization service returned an empty summary');
+    const finishReason = candidate?.finishReason || payload?.promptFeedback?.blockReason || 'UNKNOWN';
+    if (env.nodeEnv !== 'test') {
+      console.error(
+        `[ai-summary] Empty summary | model=${usedModel} | finishReason=${finishReason}`
+      );
+    }
+    throw new ApiError(
+      502,
+      'AI_EMPTY_RESPONSE',
+      `Gemini returned an empty summary (model: ${usedModel}, reason: ${finishReason})`,
+      [
+        { field: 'model', message: usedModel },
+        { field: 'finishReason', message: String(finishReason) },
+      ]
+    );
   }
 
   return { text, model: usedModel };

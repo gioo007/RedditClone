@@ -620,4 +620,88 @@ describe('AI Service Multimodal Image Support', () => {
       env.aiFallbackModels = prevFallbacks;
     }
   });
+
+  it('falls back on timeout and surfaces distinct HTTP status codes and Gemini error messages', async () => {
+    const prevKey = env.aiApiKey;
+    const prevModel = env.aiModel;
+    const prevFallbacks = env.aiFallbackModels;
+    env.aiApiKey = 'test-key';
+    env.aiModel = 'gemini-3.6-flash';
+    env.aiFallbackModels = ['gemini-3.5-flash-lite'];
+
+    try {
+      // Timeout on primary model falls back cleanly to secondary model
+      let calls = 0;
+      const timeoutThenOkFetch = async () => {
+        calls += 1;
+        if (calls === 1) {
+          const err = new Error('The operation was aborted due to timeout');
+          err.name = 'TimeoutError';
+          throw err;
+        }
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'Recovered after timeout.' }] } }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      };
+
+      const recovered = await defaultGeneratePostSummary(
+        { title: 'Timeout recovery', type: 'text', content: 'Valid content' },
+        { fetchImpl: timeoutThenOkFetch, lookupImpl: publicLookup }
+      );
+      assert.equal(recovered.text, 'Recovered after timeout.');
+      assert.equal(recovered.model, 'gemini-3.5-flash-lite');
+
+      // Upstream 429 surfaces HTTP 429 + Gemini message instead of generic 502
+      env.aiFallbackModels = [];
+      await assert.rejects(
+        () =>
+          defaultGeneratePostSummary(
+            { title: 'Quota test', type: 'text', content: 'Valid content' },
+            {
+              fetchImpl: async () =>
+                new Response(
+                  JSON.stringify({
+                    error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' },
+                  }),
+                  { status: 429, headers: { 'content-type': 'application/json' } }
+                ),
+              lookupImpl: publicLookup,
+            }
+          ),
+        (err) =>
+          err.statusCode === 429 &&
+          err.code === 'AI_UPSTREAM_RATE_LIMITED' &&
+          err.message.includes('Quota exceeded')
+      );
+
+      // Upstream 403 surfaces HTTP 503 AI_AUTH_ERROR + Gemini message
+      await assert.rejects(
+        () =>
+          defaultGeneratePostSummary(
+            { title: 'Auth test', type: 'text', content: 'Valid content' },
+            {
+              fetchImpl: async () =>
+                new Response(
+                  JSON.stringify({
+                    error: { code: 403, status: 'PERMISSION_DENIED', message: 'API key invalid' },
+                  }),
+                  { status: 403, headers: { 'content-type': 'application/json' } }
+                ),
+              lookupImpl: publicLookup,
+            }
+          ),
+        (err) =>
+          err.statusCode === 503 &&
+          err.code === 'AI_AUTH_ERROR' &&
+          err.message.includes('API key invalid')
+      );
+    } finally {
+      env.aiApiKey = prevKey;
+      env.aiModel = prevModel;
+      env.aiFallbackModels = prevFallbacks;
+    }
+  });
 });
