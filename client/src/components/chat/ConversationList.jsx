@@ -1,15 +1,25 @@
 import { Link } from 'react-router-dom';
 import { previewText } from '../../utils/chatImage.js';
 import { formatTimeAgo } from '../../utils/formatters.js';
+import { conversationTitle, isGroup, memberCountText } from '../../utils/groupChat.js';
 import HexAvatar from '../HexAvatar.jsx';
 
 function Preview({ conversation, meId }) {
   if (conversation.status === 'pending' && conversation.isRequester) {
     return <span className="italic">Request sent</span>;
   }
+  if (isGroup(conversation) && conversation.status === 'pending') {
+    return (
+      <span>
+        u/{conversation.owner?.username} invited you · {memberCountText(conversation.memberCount)}
+      </span>
+    );
+  }
   const last = conversation.lastMessage;
   if (!last) return <span className="italic">No messages yet</span>;
-  const prefix = last.sender === meId ? 'You: ' : '';
+  let prefix = '';
+  if (last.sender === meId) prefix = 'You: ';
+  else if (last.senderUsername) prefix = `u/${last.senderUsername}: `;
   return (
     <span>
       {prefix}
@@ -31,6 +41,7 @@ export default function ConversationList({
   loadingMore,
   onLoadMore,
   requestsCount,
+  onNewGroup,
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -60,6 +71,16 @@ export default function ConversationList({
           </button>
         ))}
       </div>
+
+      {tab === 'chats' && (
+        <button
+          type="button"
+          onClick={onNewGroup}
+          className="border-b border-hive-border px-3 py-2.5 text-left text-xs font-bold text-hive-honey transition hover:bg-hive-nectarSoft"
+        >
+          + New group
+        </button>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {loading && (
@@ -100,6 +121,7 @@ export default function ConversationList({
           !error &&
           items.map((conversation) => {
             const other = conversation.otherUser || {};
+            const title = conversationTitle(conversation);
             const active = conversation._id === activeId;
             const unread = conversation.unreadCount > 0 && conversation.status === 'accepted';
             return (
@@ -110,13 +132,13 @@ export default function ConversationList({
                   active ? 'bg-hive-nectarSoft' : ''
                 }`}
               >
-                <HexAvatar name={other.displayName || other.username} src={other.avatarUrl} />
+                <HexAvatar name={other.displayName || title} src={other.avatarUrl} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <span
                       className={`truncate text-sm text-hive-ink ${unread ? 'font-extrabold' : 'font-semibold'}`}
                     >
-                      u/{other.username || 'unknown'}
+                      {title}
                     </span>
                     <span className="shrink-0 text-[11px] text-hive-muted">
                       {conversation.lastMessageAt ? formatTimeAgo(conversation.lastMessageAt) : ''}

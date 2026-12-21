@@ -4,6 +4,7 @@ import api from '../api/index.js';
 import ConversationList from '../components/chat/ConversationList.jsx';
 import ConversationView from '../components/chat/ConversationView.jsx';
 import MessageComposer from '../components/chat/MessageComposer.jsx';
+import NewGroupDialog from '../components/chat/NewGroupDialog.jsx';
 import HexAvatar from '../components/HexAvatar.jsx';
 import { ChatIcon } from '../components/Icons.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -153,6 +154,7 @@ function CenterNote({ children }) {
 }
 
 export default function ChatPage() {
+  const navigate = useNavigate();
   const { conversationId, username } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
@@ -166,6 +168,8 @@ export default function ChatPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const closeNewGroup = useCallback(() => setCreatingGroup(false), []);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -197,6 +201,10 @@ export default function ChatPage() {
       const rest = prev.filter((c) => c._id !== conversation._id);
       return belongsTo(tab, conversation) ? [conversation, ...rest].sort(byLatest) : rest;
     });
+  });
+
+  useChatEvent('chat:conversation-removed', (payload) => {
+    setItems((prev) => prev.filter((c) => c._id !== payload?.conversationId));
   });
 
   const loadMore = useCallback(async () => {
@@ -259,6 +267,7 @@ export default function ChatPage() {
           loadingMore={loadingMore}
           onLoadMore={loadMore}
           requestsCount={unread.requests}
+          onNewGroup={() => setCreatingGroup(true)}
         />
       </aside>
 
@@ -272,11 +281,21 @@ export default function ChatPage() {
             <ChatIcon className="h-10 w-10 text-hive-honey" />
             <p className="mt-3 text-sm font-bold text-hive-ink">Your chats</p>
             <p className="mt-1 text-xs text-hive-muted">
-              Pick a conversation, or start one from someone&apos;s profile.
+              Pick a conversation, create a group, or start a chat from someone&apos;s profile.
             </p>
           </div>
         )}
       </section>
+
+      {creatingGroup && (
+        <NewGroupDialog
+          onClose={closeNewGroup}
+          onCreated={(conversation) => {
+            closeNewGroup();
+            navigate(`/chat/${conversation._id}`);
+          }}
+        />
+      )}
     </div>
   );
 }

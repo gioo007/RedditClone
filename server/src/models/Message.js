@@ -10,6 +10,15 @@ const messageImageSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const recipientSchema = new mongoose.Schema(
+  {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    deliveredAt: { type: Date, default: null },
+    readAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
 const messageSchema = new mongoose.Schema(
   {
     conversation: {
@@ -33,6 +42,7 @@ const messageSchema = new mongoose.Schema(
     editedAt: { type: Date, default: null },
     deliveredAt: { type: Date, default: null },
     readAt: { type: Date, default: null },
+    recipients: { type: [recipientSchema], default: undefined },
   },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false }
 );

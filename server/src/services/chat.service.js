@@ -3,7 +3,7 @@ import { ChatImage } from '../models/ChatImage.js';
 import { Conversation } from '../models/Conversation.js';
 import { Message } from '../models/Message.js';
 import { User } from '../models/User.js';
-import { emitToUser, isUserOnline } from '../realtime/socket.js';
+import { emitToUser } from '../realtime/socket.js';
 import { ApiError } from '../utils/ApiError.js';
 import { decodeChatImage } from '../utils/chatImage.js';
 import {
@@ -11,14 +11,34 @@ import {
   encodeCursor,
   parsePaginationParams,
 } from '../utils/pagination.js';
+import {
+  CONVERSATION_POPULATE,
+  USER_FIELDS,
+  countedRecipients,
+  isGroup,
+  toUserView,
+  loadViewableConversation,
+  requestsFilter,
+  idOf,
+  conversationNotFound,
+  readUnread,
+  toConversationView,
+  toMessageView,
+  loadConversationFor,
+  withTransaction,
+  emitConversationToParticipants,
+  emitUnread,
+} from './chatShared.js';
+import { acceptInvite, ignoreInvite } from './chatGroup.service.js';
+import {
+  markDeliveredIfOnline,
+  markDeliveredToOnline,
+  markLoaded,
+  markMessagesSeen,
+} from './chatReceipts.js';
 
 const DUPLICATE_KEY_ERROR = 11000;
 const REOPEN_RACE = 'CHAT_REOPEN_RACE';
-const USER_FIELDS = '_id username displayName avatarUrl';
-
-function idOf(value) {
-  return String(value?._id || value);
-}
 
 function idempotencyConflict() {
   return new ApiError(
@@ -30,162 +50,6 @@ function idempotencyConflict() {
 
 function notAccepted() {
   return new ApiError(403, 'CHAT_NOT_ACCEPTED', 'This chat request has not been accepted yet');
-}
-
-function conversationNotFound() {
-  return ApiError.notFound('Conversation not found');
-}
-
-function readUnread(conversation, userId) {
-  const counts = conversation.unreadCounts;
-  if (!counts) return 0;
-  if (counts instanceof Map) return counts.get(String(userId)) || 0;
-  return counts[String(userId)] || 0;
-}
-
-function toUserView(user) {
-  if (!user || !user.username) return null;
-  return {
-    _id: idOf(user),
-    username: user.username,
-    displayName: user.displayName || '',
-    avatarUrl: user.avatarUrl || '',
-  };
-}
-
-export function toConversationView(conversation, viewerId) {
-  const viewer = String(viewerId);
-  const other = conversation.participants.find((p) => idOf(p) !== viewer);
-  const isRequester = idOf(conversation.requestedBy) === viewer;
-  const status = conversation.status === 'ignored' && isRequester ? 'pending' : conversation.status;
-  const last = conversation.lastMessage;
-
-  return {
-    _id: idOf(conversation),
-    status,
-    isRequester,
-    otherUser: toUserView(other),
-    lastMessage:
-      last && last.createdAt
-        ? {
-            body: last.body,
-            sender: idOf(last.sender),
-            createdAt: last.createdAt,
-            image: Boolean(last.image),
-            deleted: !last.body && !last.image,
-          }
-        : null,
-    lastMessageAt: conversation.lastMessageAt,
-    unreadCount: readUnread(conversation, viewer),
-    createdAt: conversation.createdAt,
-  };
-}
-
-function receiptOf(message) {
-  if (message.readAt) return 'seen';
-  if (message.deliveredAt) return 'delivered';
-  return 'sent';
-}
-
-export function toMessageView(message, viewerId = null) {
-  const view = {
-    _id: idOf(message),
-    conversation: idOf(message.conversation),
-    sender: idOf(message.sender),
-    body: message.deletedAt ? '' : message.body,
-    image:
-      message.image && !message.deletedAt
-        ? { width: message.image.width, height: message.image.height }
-        : null,
-    clientId: message.clientId,
-    createdAt: message.createdAt,
-    deleted: Boolean(message.deletedAt),
-    edited: Boolean(message.editedAt) && !message.deletedAt,
-  };
-  if (viewerId && idOf(message.sender) === String(viewerId)) view.receipt = receiptOf(message);
-  return view;
-}
-
-function emitReceipts(senderId, conversationId, messageIds, receipt) {
-  if (messageIds.length === 0) return;
-  emitToUser(String(senderId), 'chat:receipts', {
-    conversationId: String(conversationId),
-    receipts: messageIds.map((id) => ({ messageId: String(id), receipt })),
-  });
-}
-
-export async function loadConversationFor(userId, conversationId) {
-  if (!mongoose.isValidObjectId(conversationId)) throw conversationNotFound();
-  const conversation = await Conversation.findOne({
-    _id: conversationId,
-    participants: userId,
-  }).populate('participants', USER_FIELDS);
-  if (!conversation) throw conversationNotFound();
-  return conversation;
-}
-
-async function markDeliveredIfOnline(message, recipientId) {
-  if (!(await isUserOnline(recipientId))) return;
-  const at = new Date();
-  await Message.updateOne({ _id: message._id, deliveredAt: null }, { $set: { deliveredAt: at } });
-  message.deliveredAt = at;
-}
-
-async function markMessagesSeen(conversationId, userId) {
-  const unseen = await Message.find({
-    conversation: conversationId,
-    sender: { $ne: userId },
-    readAt: null,
-  }).select('_id sender');
-  if (unseen.length === 0) return;
-  const now = new Date();
-  const ids = unseen.map((m) => m._id);
-  await Message.updateMany({ _id: { $in: ids }, readAt: null }, [
-    { $set: { readAt: now, deliveredAt: { $ifNull: ['$deliveredAt', now] } } },
-  ]);
-  emitReceipts(unseen[0].sender, conversationId, ids, 'seen');
-}
-
-async function withTransaction(work) {
-  const session = await mongoose.startSession();
-  try {
-    await session.withTransaction(() => work(session));
-  } finally {
-    await session.endSession();
-  }
-}
-
-async function emitConversationToParticipants(conversationId, userIds) {
-  const conversation = await Conversation.findById(conversationId).populate(
-    'participants',
-    USER_FIELDS
-  );
-  if (!conversation) return;
-  for (const userId of userIds) {
-    emitToUser(String(userId), 'chat:conversation', {
-      conversation: toConversationView(conversation, userId),
-    });
-  }
-}
-
-export async function getUnreadSummary(userId) {
-  const userObjectId = new mongoose.Types.ObjectId(String(userId));
-  const [accepted, requests] = await Promise.all([
-    Conversation.find({ participants: userObjectId, status: 'accepted' })
-      .select('unreadCounts')
-      .lean(),
-    Conversation.countDocuments({
-      participants: userObjectId,
-      status: 'pending',
-      requestedBy: { $ne: userObjectId },
-    }),
-  ]);
-  const chats = accepted.reduce((sum, c) => sum + readUnread(c, userId), 0);
-  return { chats, requests };
-}
-
-export async function emitUnread(userId) {
-  emitToUser(String(userId), 'chat:unread', await getUnreadSummary(userId));
 }
 
 export async function startConversation({ userId, username, body, clientId }) {
@@ -291,12 +155,20 @@ export async function startConversation({ userId, username, body, clientId }) {
   };
 }
 
+async function loadRecipientIds(conversationId, userId, session) {
+  const group = await Conversation.findOne({ _id: conversationId, participants: userId })
+    .select('participants')
+    .session(session);
+  if (!group) throw conversationNotFound();
+  return group.participants.map(idOf).filter((id) => id !== String(userId));
+}
+
 export async function sendMessage({ userId, conversationId, body = '', image, clientId }) {
   const conversation = await loadConversationFor(userId, conversationId);
 
   function fromPrior(prior) {
     if (idOf(prior.conversation) !== idOf(conversation)) throw idempotencyConflict();
-    return { message: toMessageView(prior, userId), created: false };
+    return { message: toMessageView(prior, userId, conversation), created: false };
   }
 
   const prior = await Message.findOne({ sender: userId, clientId });
@@ -305,14 +177,21 @@ export async function sendMessage({ userId, conversationId, body = '', image, cl
   const picture = image ? decodeChatImage(image.data) : null;
   const imageSize = image ? { width: image.width, height: image.height } : null;
 
-  const otherId = conversation.participants.map(idOf).find((id) => id !== String(userId));
+  const group = isGroup(conversation);
+  let otherIds = conversation.participants.map(idOf).filter((id) => id !== String(userId));
   let message;
   try {
     await withTransaction(async (session) => {
-      [message] = await Message.create(
-        [{ conversation: conversation._id, sender: userId, body, image: imageSize, clientId }],
-        { session }
-      );
+      if (group) otherIds = await loadRecipientIds(conversation._id, userId, session);
+      const draft = {
+        conversation: conversation._id,
+        sender: userId,
+        body,
+        image: imageSize,
+        clientId,
+      };
+      if (group) draft.recipients = otherIds.map((user) => ({ user }));
+      [message] = await Message.create([draft], { session });
       if (picture) await ChatImage.create([{ message: message._id, ...picture }], { session });
       await Conversation.updateOne(
         { _id: conversation._id },
@@ -326,7 +205,7 @@ export async function sendMessage({ userId, conversationId, body = '', image, cl
             },
             lastMessageAt: message.createdAt,
           },
-          $inc: { [`unreadCounts.${otherId}`]: 1 },
+          $inc: Object.fromEntries(otherIds.map((id) => [`unreadCounts.${id}`, 1])),
         },
         { session }
       );
@@ -339,17 +218,23 @@ export async function sendMessage({ userId, conversationId, body = '', image, cl
     throw err;
   }
 
-  await markDeliveredIfOnline(message, otherId);
-  for (const participantId of [String(userId), otherId]) {
+  if (group) message = await markDeliveredToOnline(message, otherIds);
+  else await markDeliveredIfOnline(message, otherIds[0]);
+
+  const latest = group
+    ? await Conversation.findById(conversation._id).populate(CONVERSATION_POPULATE)
+    : null;
+  const context = latest || conversation;
+  for (const participantId of [String(userId), ...otherIds]) {
     emitToUser(participantId, 'chat:message', {
       conversationId: idOf(conversation),
-      message: toMessageView(message, participantId),
+      message: toMessageView(message, participantId, context),
     });
   }
-  await emitConversationToParticipants(conversation._id, [userId, otherId]);
-  await emitUnread(otherId);
+  await emitConversationToParticipants(conversation._id, [userId, ...otherIds]);
+  await Promise.all(otherIds.map(emitUnread));
 
-  return { message: toMessageView(message, userId), created: true };
+  return { message: toMessageView(message, userId, context), created: true };
 }
 
 async function loadMessageFor(userId, conversationId, messageId) {
@@ -365,7 +250,7 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
   const { conversation, message, own } = await loadMessageFor(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('You can only edit your own messages');
   if (message.deletedAt) throw ApiError.badRequest('A deleted message cannot be edited');
-  if (message.body === body) return { message: toMessageView(message, userId) };
+  if (message.body === body) return { message: toMessageView(message, userId, conversation) };
 
   const result = await Message.updateOne(
     { _id: message._id, deletedAt: null },
@@ -387,13 +272,13 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
   for (const participantId of participantIds) {
     emitToUser(participantId, 'chat:message-updated', {
       conversationId: idOf(conversation),
-      message: toMessageView(edited, participantId),
+      message: toMessageView(edited, participantId, conversation),
     });
   }
   if (previewChanged.modifiedCount === 1) {
     await emitConversationToParticipants(conversation._id, participantIds);
   }
-  return { message: toMessageView(edited, userId) };
+  return { message: toMessageView(edited, userId, conversation) };
 }
 
 export async function deleteMessage({ userId, conversationId, messageId }) {
@@ -410,7 +295,7 @@ export async function deleteMessage({ userId, conversationId, messageId }) {
     await ChatImage.deleteOne({ message: message._id }, { session });
   });
   const deleted = await Message.findById(message._id);
-  if (result.modifiedCount !== 1) return { message: toMessageView(deleted, userId) };
+  if (result.modifiedCount !== 1) return { message: toMessageView(deleted, userId, conversation) };
 
   const previewChanged = await Conversation.updateOne(
     {
@@ -431,13 +316,10 @@ export async function deleteMessage({ userId, conversationId, messageId }) {
   if (previewChanged.modifiedCount === 1) {
     await emitConversationToParticipants(conversation._id, participantIds);
   }
-  return { message: toMessageView(deleted, userId) };
+  return { message: toMessageView(deleted, userId, conversation) };
 }
 
-function folderFilter(userId, folder) {
-  if (folder === 'requests') {
-    return { participants: userId, status: 'pending', requestedBy: { $ne: userId } };
-  }
+function chatsFilter(userId) {
   return {
     participants: userId,
     $or: [{ status: 'accepted' }, { status: { $in: ['pending', 'ignored'] }, requestedBy: userId }],
@@ -452,8 +334,10 @@ async function paginate(Model, { filter, sort, query, populate }) {
     .sort(sortSpec)
     .limit(limit + 1);
   if (populate) finder = finder.populate(populate);
-  const docs = await finder;
+  return toPage(await finder, limit, sortField);
+}
 
+function toPage(docs, limit, sortField) {
   const hasMore = docs.length > limit;
   const items = docs.slice(0, limit);
   const last = items[items.length - 1];
@@ -461,19 +345,54 @@ async function paginate(Model, { filter, sort, query, populate }) {
   return { items, pagination: { nextCursor, hasMore, limit } };
 }
 
+async function listRequests(userId, query) {
+  const { limit, cursor } = parsePaginationParams(query);
+  const { sortSpec, cursorFilter, sortField } = buildCursorSortAndFilter({
+    sort: 'recent',
+    cursor,
+  });
+  const ownInvites = { $filter: { input: '$invites', cond: { $eq: ['$$this.user', userId] } } };
+  const invitedAt = { $first: { $map: { input: ownInvites, in: '$$this.createdAt' } } };
+  const rows = await Conversation.aggregate([
+    { $match: requestsFilter(userId) },
+    {
+      $project: {
+        [sortField]: { $cond: [{ $eq: ['$type', 'group'] }, invitedAt, `$${sortField}`] },
+      },
+    },
+    { $match: cursorFilter },
+    { $sort: sortSpec },
+    { $limit: limit + 1 },
+  ]);
+  const page = toPage(rows, limit, sortField);
+  const found = await Conversation.find({
+    _id: { $in: page.items.map((row) => row._id) },
+  }).populate(CONVERSATION_POPULATE);
+  const byId = new Map(found.map((c) => [idOf(c), c]));
+  return {
+    items: page.items.map((row) => byId.get(idOf(row))).filter(Boolean),
+    pagination: page.pagination,
+  };
+}
+
+function listChats(userId, query) {
+  return paginate(Conversation, {
+    filter: chatsFilter(userId),
+    sort: 'recent',
+    query,
+    populate: CONVERSATION_POPULATE,
+  });
+}
+
 export async function listConversations({ userId, folder = 'chats', cursor, limit }) {
   const userObjectId = new mongoose.Types.ObjectId(String(userId));
-  const { items, pagination } = await paginate(Conversation, {
-    filter: folderFilter(userObjectId, folder),
-    sort: 'recent',
-    query: { cursor, limit },
-    populate: { path: 'participants', select: USER_FIELDS },
-  });
+  const list = folder === 'requests' ? listRequests : listChats;
+  const { items, pagination } = await list(userObjectId, { cursor, limit });
   return { items: items.map((c) => toConversationView(c, userId)), pagination };
 }
 
 export async function getConversation({ userId, conversationId }) {
-  return toConversationView(await loadConversationFor(userId, conversationId), userId);
+  return toConversationView(await loadViewableConversation(userId, conversationId), userId);
 }
 
 export async function findConversationWith({ userId, username }) {
@@ -495,22 +414,30 @@ export async function listMessages({ userId, conversationId, cursor, limit }) {
     filter: { conversation: conversation._id },
     sort: 'new',
     query: { cursor, limit },
+    populate: isGroup(conversation) ? { path: 'sender', select: USER_FIELDS } : null,
   });
-  const undelivered = items.filter((m) => idOf(m.sender) !== String(userId) && !m.deliveredAt);
-  if (undelivered.length > 0) {
-    const ids = undelivered.map((m) => m._id);
-    await Message.updateMany(
-      { _id: { $in: ids }, deliveredAt: null },
-      { $set: { deliveredAt: new Date() } }
-    );
-    emitReceipts(undelivered[0].sender, conversation._id, ids, 'delivered');
-  }
-  return { items: items.map((m) => toMessageView(m, userId)), pagination };
+  await markLoaded(conversation, userId, items);
+  return { items: items.map((m) => toMessageView(m, userId, conversation)), pagination };
 }
 
 export async function getMessageInfo({ userId, conversationId, messageId }) {
-  const { message, own } = await loadMessageFor(userId, conversationId, messageId);
+  const { conversation, message, own } = await loadMessageFor(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('Only the sender can see message info');
+  if (isGroup(conversation)) {
+    const members = new Map(conversation.participants.map((p) => [idOf(p), toUserView(p)]));
+    return {
+      message: toMessageView(message, userId, conversation),
+      info: {
+        sentAt: message.createdAt,
+        editedAt: message.editedAt || null,
+        recipients: countedRecipients(message, conversation).map((r) => ({
+          user: members.get(idOf(r.user)),
+          deliveredAt: r.deliveredAt,
+          readAt: r.readAt,
+        })),
+      },
+    };
+  }
   return {
     message: toMessageView(message, userId),
     info: {
@@ -530,12 +457,16 @@ export async function getMessageImage({ userId, conversationId, messageId }) {
 }
 
 async function answerRequest({ userId, conversationId, nextStatus }) {
-  const conversation = await loadConversationFor(userId, conversationId);
+  const conversation = await loadViewableConversation(userId, conversationId);
+  if (isGroup(conversation)) {
+    const answerInvite = nextStatus === 'accepted' ? acceptInvite : ignoreInvite;
+    return answerInvite({ userId, conversation });
+  }
   if (idOf(conversation.requestedBy) === String(userId)) {
     throw ApiError.forbidden('Only the recipient can answer a chat request');
   }
 
-  if (nextStatus === 'accepted') await markMessagesSeen(conversation._id, userId);
+  if (nextStatus === 'accepted') await markMessagesSeen(conversation, userId);
   const update = { $set: { status: nextStatus } };
   if (nextStatus === 'accepted') update.$set[`unreadCounts.${userId}`] = 0;
   const result = await Conversation.updateOne({ _id: conversation._id, status: 'pending' }, update);
@@ -564,7 +495,7 @@ export function ignoreRequest({ userId, conversationId }) {
 
 export async function markRead({ userId, conversationId }) {
   const conversation = await loadConversationFor(userId, conversationId);
-  await markMessagesSeen(conversation._id, userId);
+  await markMessagesSeen(conversation, userId);
   if (readUnread(conversation, userId) !== 0) {
     await Conversation.updateOne(
       { _id: conversation._id },

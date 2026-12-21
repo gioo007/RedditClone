@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { formatTimeAgo } from '../../utils/formatters.js';
+import { seenByText } from '../../utils/groupChat.js';
 import ChatImage from './ChatImage.jsx';
 
 const MAX_MESSAGE_LENGTH = 2000;
@@ -152,7 +154,15 @@ function BubbleEditor({ initial, onSave, onCancel }) {
   );
 }
 
-export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, onDelete }) {
+export default function MessageBubble({
+  message,
+  own,
+  senderName = '',
+  onRetry,
+  onInfo,
+  onEdit,
+  onDelete,
+}) {
   const [menu, setMenu] = useState(null);
   const [editing, setEditing] = useState(false);
   const status = message.failed ? 'failed' : message.pending ? 'pending' : 'sent';
@@ -168,6 +178,14 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
   return (
     <div className={`flex ${own ? 'justify-end' : 'justify-start'}`}>
       <div className={`flex max-w-[78%] flex-col ${own ? 'items-end' : 'items-start'}`}>
+        {senderName && (
+          <Link
+            to={`/u/${senderName}`}
+            className="mb-0.5 max-w-full truncate px-1 text-[11px] font-bold text-hive-secondary hover:underline"
+          >
+            u/{senderName}
+          </Link>
+        )}
         {editing ? (
           <BubbleEditor
             initial={message.body}
@@ -208,7 +226,12 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
           {status === 'pending' && <span>Sending…</span>}
           {status === 'sent' && <span>{formatTimeAgo(message.createdAt)}</span>}
           {status === 'sent' && message.edited && !message.deleted && <span>· edited</span>}
-          {own && status === 'sent' && !message.deleted && <Ticks receipt={message.receipt} />}
+          {own && status === 'sent' && !message.deleted && (
+            <>
+              <Ticks receipt={message.receipt} />
+              {seenByText(message) && <span>{seenByText(message)}</span>}
+            </>
+          )}
           {status === 'failed' && (
             <>
               <span className="font-semibold text-red-600">Not sent</span>

@@ -6,7 +6,6 @@ import {
   getConversation,
   getMessageImage,
   getMessageInfo,
-  getUnreadSummary,
   ignoreRequest,
   listConversations,
   listMessages,
@@ -14,6 +13,14 @@ import {
   sendMessage,
   startConversation,
 } from '../services/chat.service.js';
+import {
+  createGroup,
+  inviteToGroup,
+  leaveGroup,
+  removeFromGroup,
+  renameGroup,
+} from '../services/chatGroup.service.js';
+import { getUnreadSummary } from '../services/chatShared.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 function ok(res, data, status = 200) {
@@ -125,6 +132,54 @@ export const postIgnore = asyncHandler(async (req, res) =>
 
 export const postRead = asyncHandler(async (req, res) =>
   ok(res, await markRead({ userId: req.user._id, conversationId: req.params.id }))
+);
+
+export const postGroup = asyncHandler(async (req, res) => {
+  const { name, usernames, clientId } = req.body;
+  const { conversation, created } = await createGroup({
+    userId: req.user._id,
+    name,
+    usernames,
+    clientId,
+  });
+  return ok(res, { conversation }, created ? 201 : 200);
+});
+
+export const patchGroup = asyncHandler(async (req, res) =>
+  ok(
+    res,
+    await renameGroup({
+      userId: req.user._id,
+      conversationId: req.params.id,
+      name: req.body.name,
+    })
+  )
+);
+
+export const postInvites = asyncHandler(async (req, res) =>
+  ok(
+    res,
+    await inviteToGroup({
+      userId: req.user._id,
+      conversationId: req.params.id,
+      usernames: req.body.usernames,
+    })
+  )
+);
+
+export const removeMember = asyncHandler(async (req, res) =>
+  ok(
+    res,
+    await removeFromGroup({
+      userId: req.user._id,
+      conversationId: req.params.id,
+      targetId: req.params.userId,
+    })
+  )
+);
+
+export const postLeave = asyncHandler(async (req, res) =>
+  ok(res, await leaveGroup({ userId: req.user._id, conversationId: req.params.id }))
 );
 
 export const getUnread = asyncHandler(async (req, res) =>

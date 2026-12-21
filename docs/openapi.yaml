@@ -34,9 +34,19 @@ tags:
     description: Search communities and users (Req 10)
   - name: Chat
     description: |
-      One-to-one real-time chat with chat requests (bonus). REST handles every action;
-      Socket.IO (path `/socket.io`, auth `{ token }`) only pushes `chat:message`,
-      `chat:conversation` and `chat:unread` events to the user's room.
+      Real-time one-to-one chat with chat requests, and private groups of up to 20 people with
+      invites (bonus). REST handles every action except typing. Socket.IO (path `/socket.io`,
+      auth `{ token }`) pushes these events to the user's room:
+
+      - `chat:message`, `chat:message-updated`, `chat:message-deleted`: to every member
+      - `chat:conversation`: the conversation changed; also sent to people invited to a group
+        when they are invited or it is renamed
+      - `chat:conversation-removed` `{ conversationId }`: the user left, was removed, ignored
+        the invite, or the invite was cancelled
+      - `chat:receipts`: receipts for the user's own messages; in groups each entry also has
+        `seenCount` and `recipientCount`
+      - `chat:typing` `{ conversationId, typing }`; in groups also `userId` and `username`
+      - `chat:unread`: badge numbers
   - name: Notifications
     description: |
       Replies, `u/username` mentions and upvote milestones (bonus). Socket.IO pushes
@@ -646,24 +656,64 @@ components:
           enum: [sent, delivered, seen]
           description: >
             Only on the viewer's own messages (for the ticks). Live changes arrive on the
-            socket as `chat:receipts`.
+            socket as `chat:receipts`. In a group, `delivered` and `seen` mean everyone counted.
+        senderUser:
+          allOf:
+            - $ref: '#/components/schemas/UserSummary'
+          description: Groups only; also set for people who have left
+        seenCount:
+          type: integer
+          description: Groups only, on the viewer's own messages
+        recipientCount:
+          type: integer
+          description: >
+            Groups only, on the viewer's own messages. People who were members when it was sent
+            and still are
 
     ChatConversation:
       type: object
       description: A conversation as seen by the requesting user
-      required: [_id, status, isRequester, otherUser, unreadCount]
+      required: [_id, type, status, isRequester, otherUser, unreadCount]
       properties:
         _id:
           $ref: '#/components/schemas/ObjectId'
         status:
           type: string
           enum: [pending, accepted, ignored]
-          description: An ignored request is shown to its requester as `pending`
+          description: >
+            An ignored request is shown to its requester as `pending`. A group is `accepted` for
+            members and `pending` for invited people
         isRequester:
           type: boolean
           description: True when the viewer sent the chat request
+        type:
+          type: string
+          enum: [direct, group]
         otherUser:
-          $ref: '#/components/schemas/UserSummary'
+          allOf:
+            - $ref: '#/components/schemas/UserSummary'
+          nullable: true
+          description: Null for groups
+        name:
+          type: string
+          description: Groups only
+        owner:
+          allOf:
+            - $ref: '#/components/schemas/UserSummary'
+          description: Groups only
+        memberCount:
+          type: integer
+          description: Groups only
+        members:
+          type: array
+          description: Groups only, for members; in joining order
+          items:
+            $ref: '#/components/schemas/UserSummary'
+        invited:
+          type: array
+          description: Groups only, for the owner; includes people who ignored the invite
+          items:
+            $ref: '#/components/schemas/UserSummary'
         lastMessage:
           type: object
           nullable: true
@@ -674,12 +724,16 @@ components:
               type: boolean
             sender:
               $ref: '#/components/schemas/ObjectId'
+            senderUsername:
+              type: string
+              description: Groups only
             createdAt:
               type: string
               format: date-time
         lastMessageAt:
           type: string
           format: date-time
+          description: For people invited to a group, when they were invited
         unreadCount:
           type: integer
           example: 2
@@ -697,7 +751,7 @@ components:
           example: 3
         requests:
           type: integer
-          description: Pending chat requests sent to the user
+          description: Pending chat requests and group invites sent to the user
           example: 1
 
     ChatMessageInput:
@@ -2254,7 +2308,7 @@ paths:
         - name: folder
           in: query
           required: false
-          description: '`chats` = accepted chats plus requests I sent; `requests` = pending requests sent to me'
+          description: '`chats` = accepted chats plus requests I sent; `requests` = pending requests and group invites sent to me'
           schema:
             type: string
             enum: [chats, requests]
@@ -2378,7 +2432,7 @@ paths:
   /chat/conversations/{id}:
     get:
       tags: [Chat]
-      summary: Get one conversation (participants only; others get 404)
+      summary: Get one conversation (participants and invited people; others get 404)
       security:
         - bearerAuth: []
       parameters:
@@ -2529,6 +2583,22 @@ paths:
                             type: string
                             format: date-time
                             nullable: true
+                          recipients:
+                            type: array
+                            description: Groups only, instead of deliveredAt and readAt
+                            items:
+                              type: object
+                              properties:
+                                user:
+                                  $ref: '#/components/schemas/UserSummary'
+                                deliveredAt:
+                                  type: string
+                                  format: date-time
+                                  nullable: true
+                                readAt:
+                                  type: string
+                                  format: date-time
+                                  nullable: true
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2656,7 +2726,7 @@ paths:
   /chat/conversations/{id}/accept:
     post:
       tags: [Chat]
-      summary: Accept a pending chat request (recipient only)
+      summary: Accept a pending chat request or group invite (recipient only)
       security:
         - bearerAuth: []
       parameters:
@@ -2680,7 +2750,7 @@ paths:
   /chat/conversations/{id}/ignore:
     post:
       tags: [Chat]
-      summary: Ignore a pending chat request (recipient only; the requester is not told)
+      summary: Ignore a pending chat request or group invite (the sender is not told)
       security:
         - bearerAuth: []
       parameters:
@@ -2716,6 +2786,229 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChatConversationEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /chat/groups:
+    post:
+      tags: [Chat]
+      summary: Create a private group and invite people
+      description: |
+        The creator becomes the owner and only member until someone accepts. Repeating the same
+        `clientId` returns the same group with status 200. An unknown username fails the whole
+        request. Shares the start-chat rate limit.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, usernames, clientId]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                  example: Weekend Hike
+                usernames:
+                  type: array
+                  minItems: 1
+                  maxItems: 19
+                  items:
+                    type: string
+                  example: [sara, omar]
+                clientId:
+                  type: string
+                  minLength: 8
+                  maxLength: 64
+      responses:
+        '200':
+          description: The group already created with this clientId
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      conversation:
+                        $ref: '#/components/schemas/ChatConversation'
+        '201':
+          description: Group created and invites sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      conversation:
+                        $ref: '#/components/schemas/ChatConversation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /chat/groups/{id}:
+    patch:
+      tags: [Chat]
+      summary: Rename a group (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ObjectIdPathParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                  example: Weekend Hike
+      responses:
+        '200':
+          description: Renamed group
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatConversationEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /chat/groups/{id}/invites:
+    post:
+      tags: [Chat]
+      summary: Invite people to a group (owner only)
+      description: |
+        People already in or invited are skipped. Members and invites together cannot exceed 20
+        (400). Someone who ignored this group before is not asked again.
+        Token bucket rate limit: burst of 10, then 1 per minute.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ObjectIdPathParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [usernames]
+              properties:
+                usernames:
+                  type: array
+                  minItems: 1
+                  maxItems: 19
+                  items:
+                    type: string
+                  example: [sara, omar]
+      responses:
+        '200':
+          description: Updated group
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatConversationEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /chat/groups/{id}/members/{userId}:
+    delete:
+      tags: [Chat]
+      summary: Remove a member or cancel an invite (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ObjectIdPathParam'
+        - name: userId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+      responses:
+        '200':
+          description: Updated group
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatConversationEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /chat/groups/{id}/leave:
+    post:
+      tags: [Chat]
+      summary: Leave a group
+      description: |
+        If the owner leaves, the longest-standing member becomes owner. When the last member
+        leaves, the group, its messages and its images are deleted.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ObjectIdPathParam'
+      responses:
+        '200':
+          description: Left the group
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      left:
+                        type: boolean
+                        example: true
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':

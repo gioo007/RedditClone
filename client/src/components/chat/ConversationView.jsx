@@ -21,8 +21,16 @@ import {
   mergeMessages,
   newClientId,
 } from '../../utils/chatMessages.js';
+import {
+  conversationTitle,
+  isGroup,
+  memberCountText,
+  showsSender,
+  typingText,
+} from '../../utils/groupChat.js';
 import { createTypingNotifier } from '../../utils/typing.js';
 import HexAvatar from '../HexAvatar.jsx';
+import MembersDialog from './MembersDialog.jsx';
 import MessageBubble from './MessageBubble.jsx';
 import MessageComposer from './MessageComposer.jsx';
 import MessageInfoDialog from './MessageInfoDialog.jsx';
@@ -31,6 +39,8 @@ import RequestBanner from './RequestBanner.jsx';
 const PAGE_SIZE = 30;
 const NEAR_BOTTOM_PX = 120;
 const TYPING_TIMEOUT_MS = 6000;
+
+const DIRECT_TYPIST = 'other';
 
 function sendErrorText(err) {
   if (err?.statusCode === 429) return 'You are sending messages too fast. Wait a moment.';
@@ -52,9 +62,11 @@ export default function ConversationView({ conversationId }) {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [otherTyping, setOtherTyping] = useState(false);
+  const [typists, setTypists] = useState({});
+  const [showMembers, setShowMembers] = useState(false);
   const [infoFor, setInfoFor] = useState(null);
-  const typingTimerRef = useRef(null);
+  const typingTimersRef = useRef(new Map());
+  const steppingOutRef = useRef(false);
 
   const typingNotifier = useMemo(
     () => createTypingNotifier({ send: (typing) => sendTyping(conversationId, typing) }),
@@ -62,22 +74,46 @@ export default function ConversationView({ conversationId }) {
   );
   useEffect(() => () => typingNotifier.stop(), [typingNotifier]);
 
-  const showOtherTyping = useCallback((typing) => {
-    clearTimeout(typingTimerRef.current);
-    setOtherTyping(typing);
-    if (typing) typingTimerRef.current = setTimeout(() => setOtherTyping(false), TYPING_TIMEOUT_MS);
+  const stopTyping = useCallback((typistId) => {
+    clearTimeout(typingTimersRef.current.get(typistId));
+    typingTimersRef.current.delete(typistId);
+    setTypists(({ [typistId]: _stopped, ...rest }) => rest);
   }, []);
-  useEffect(() => () => clearTimeout(typingTimerRef.current), []);
-  useEffect(() => showOtherTyping(false), [connectionEpoch, conversationId, showOtherTyping]);
+  const showTyping = useCallback(
+    (typistId, username) => {
+      const timers = typingTimersRef.current;
+      clearTimeout(timers.get(typistId));
+      timers.set(
+        typistId,
+        setTimeout(() => stopTyping(typistId), TYPING_TIMEOUT_MS)
+      );
+      setTypists((prev) => ({ ...prev, [typistId]: username }));
+    },
+    [stopTyping]
+  );
+  useEffect(() => {
+    const timers = typingTimersRef.current;
+    setTypists({});
+    return () => {
+      timers.forEach(clearTimeout);
+      timers.clear();
+    };
+  }, [connectionEpoch, conversationId]);
+
+  const closeInfo = useCallback(() => setInfoFor(null), []);
+  const closeMembers = useCallback(() => setShowMembers(false), []);
 
   const scrollRef = useRef(null);
   const nearBottomRef = useRef(true);
   const restoreScrollRef = useRef(null);
   const loadedIdRef = useRef(null);
+  const hasPageRef = useRef(false);
   const messagesRef = useRef(messages);
   const olderCursorRef = useRef(olderCursor);
   messagesRef.current = messages;
   olderCursorRef.current = olderCursor;
+
+  const invited = isGroup(conversation) && conversation.status === 'pending';
 
   const markRead = useCallback(async () => {
     try {
@@ -98,16 +134,24 @@ export default function ConversationView({ conversationId }) {
       setError(null);
       setLoading(true);
       nearBottomRef.current = true;
+      hasPageRef.current = false;
     }
 
-    Promise.all([
-      api.chat.getConversation(conversationId),
-      api.chat.listMessages(conversationId, { limit: PAGE_SIZE }),
-    ])
-      .then(([convRes, msgRes]) => {
+    async function load() {
+      const convRes = await api.chat.getConversation(conversationId);
+      const unanswered = isGroup(convRes.data) && convRes.data.status === 'pending';
+      if (active && !unanswered) setConversation(convRes.data);
+      const msgRes = unanswered
+        ? { data: [] }
+        : await api.chat.listMessages(conversationId, { limit: PAGE_SIZE });
+      return [convRes, msgRes, unanswered];
+    }
+
+    load()
+      .then(([convRes, msgRes, unanswered]) => {
         if (!active) return;
         loadedIdRef.current = conversationId;
-        setConversation(convRes.data);
+        if (unanswered) setConversation(convRes.data);
         const page = msgRes.data || [];
         const nextCursor = msgRes.pagination?.nextCursor || null;
         if (firstLoad) {
@@ -117,10 +161,12 @@ export default function ConversationView({ conversationId }) {
           const result = mergeLatestPage(messagesRef.current, page, {
             nextCursor,
             olderCursor: olderCursorRef.current,
+            firstPage: !hasPageRef.current,
           });
           setMessages(result.messages);
           setOlderCursor(result.olderCursor);
         }
+        hasPageRef.current = !unanswered;
         if (convRes.data?.unreadCount > 0) markRead();
       })
       .catch((err) => {
@@ -133,19 +179,22 @@ export default function ConversationView({ conversationId }) {
     return () => {
       active = false;
     };
-  }, [conversationId, connectionEpoch, markRead]);
+  }, [conversationId, connectionEpoch, invited, markRead]);
 
   useChatEvent('chat:message', (payload) => {
     if (payload?.conversationId !== conversationId || !payload.message) return;
     setMessages((prev) => mergeMessages(prev, [payload.message]));
     if (payload.message.sender !== meId) {
-      showOtherTyping(false);
+      stopTyping(payload.message.senderUser ? payload.message.sender : DIRECT_TYPIST);
       markRead();
     }
   });
 
   useChatEvent('chat:typing', (payload) => {
-    if (payload?.conversationId === conversationId) showOtherTyping(Boolean(payload.typing));
+    if (payload?.conversationId !== conversationId) return;
+    const typistId = payload.userId || DIRECT_TYPIST;
+    if (payload.typing) showTyping(typistId, payload.username || '');
+    else stopTyping(typistId);
   });
 
   useChatEvent('chat:message-updated', (payload) => {
@@ -165,6 +214,12 @@ export default function ConversationView({ conversationId }) {
 
   useChatEvent('chat:conversation', (payload) => {
     if (payload?.conversation?._id === conversationId) setConversation(payload.conversation);
+  });
+
+  useChatEvent('chat:conversation-removed', (payload) => {
+    if (payload?.conversationId !== conversationId || steppingOutRef.current) return;
+    pushToast(invited ? 'This invite is no longer available' : 'You’re no longer in this group');
+    navigate('/chat');
   });
 
   useLayoutEffect(() => {
@@ -272,20 +327,35 @@ export default function ConversationView({ conversationId }) {
 
   async function answer(action) {
     setBusy(true);
+    steppingOutRef.current = action === 'ignore';
     try {
       const res = await api.chat[action](conversationId);
       setConversation(res.data);
       if (action === 'ignore') {
-        pushToast('Chat request ignored');
+        pushToast(isGroup(conversation) ? 'Invite ignored' : 'Chat request ignored');
         navigate('/chat?tab=requests');
       } else {
-        pushToast('Chat request accepted');
+        pushToast(
+          isGroup(conversation) ? `You joined ${conversation.name}` : 'Chat request accepted'
+        );
       }
     } catch {
+      steppingOutRef.current = false;
       pushToast('Something went wrong. Please try again.', 'danger');
     } finally {
       setBusy(false);
     }
+  }
+
+  async function leaveGroup() {
+    steppingOutRef.current = true;
+    try {
+      await api.chat.leaveGroup(conversationId);
+    } catch (err) {
+      steppingOutRef.current = false;
+      throw err;
+    }
+    navigate('/chat');
   }
 
   if (error) {
@@ -302,6 +372,9 @@ export default function ConversationView({ conversationId }) {
   }
 
   const other = conversation?.otherUser || {};
+  const group = isGroup(conversation);
+  const title = conversation ? conversationTitle(conversation) : '';
+  const typingNames = Object.values(typists).map((username) => username || other.username);
   const canSend = conversation?.status === 'accepted';
 
   return (
@@ -314,16 +387,35 @@ export default function ConversationView({ conversationId }) {
         >
           ←
         </Link>
-        {conversation ? (
+        {group && (
+          <>
+            <HexAvatar name={title} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-hive-ink">{title}</p>
+              <p className="text-[11px] text-hive-muted">
+                {memberCountText(conversation.memberCount)}
+              </p>
+            </div>
+            {canSend && (
+              <button
+                type="button"
+                onClick={() => setShowMembers(true)}
+                className="shrink-0 rounded-full border border-hive-border px-3 py-1.5 text-xs font-bold text-hive-ink transition hover:bg-hive-recessed"
+              >
+                Members
+              </button>
+            )}
+          </>
+        )}
+        {conversation && !group && (
           <Link to={`/u/${other.username}`} className="flex min-w-0 items-center gap-2.5">
             <HexAvatar name={other.displayName || other.username} src={other.avatarUrl} />
             <span className="truncate text-sm font-bold text-hive-ink hover:underline">
               u/{other.username}
             </span>
           </Link>
-        ) : (
-          <div className="h-8 w-40 animate-pulse rounded-lg bg-hive-recessed" />
         )}
+        {!conversation && <div className="h-8 w-40 animate-pulse rounded-lg bg-hive-recessed" />}
       </div>
 
       {conversation && (
@@ -370,6 +462,11 @@ export default function ConversationView({ conversationId }) {
             <MessageBubble
               message={message}
               own={message.sender === meId}
+              senderName={
+                group && showsSender(message, messages[index - 1], meId)
+                  ? message.senderUser?.username
+                  : ''
+              }
               onRetry={(failed) => deliver(failed.body, failed.clientId, failed.picture)}
               onInfo={setInfoFor}
               onEdit={editMessage}
@@ -380,7 +477,7 @@ export default function ConversationView({ conversationId }) {
       </div>
 
       <div className="h-5 px-4 text-[11px] italic text-hive-muted" aria-live="polite">
-        {otherTyping && canSend ? `u/${other.username} is typing…` : ''}
+        {canSend ? typingText(typingNames) : ''}
       </div>
 
       <MessageComposer
@@ -390,15 +487,23 @@ export default function ConversationView({ conversationId }) {
           deliver(text, newClientId(), picture);
         }}
         onTyping={(hasText) => (hasText ? typingNotifier.typed() : typingNotifier.stop())}
-        placeholder={
-          canSend ? `Message u/${other.username || ''}` : 'You can send messages once accepted'
-        }
+        placeholder={canSend ? `Message ${title}` : 'You can send messages once accepted'}
       />
       {infoFor && (
         <MessageInfoDialog
           conversationId={conversationId}
           message={infoFor}
-          onClose={() => setInfoFor(null)}
+          group={group}
+          onClose={closeInfo}
+        />
+      )}
+      {showMembers && group && (
+        <MembersDialog
+          conversation={conversation}
+          meId={meId}
+          onChanged={setConversation}
+          onLeave={leaveGroup}
+          onClose={closeMembers}
         />
       )}
     </div>

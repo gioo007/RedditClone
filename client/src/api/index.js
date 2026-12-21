@@ -97,6 +97,14 @@ export const api = {
     ignore: (id) => apiRequest(`/chat/conversations/${id}/ignore`, { method: 'POST' }),
     markRead: (id) => apiRequest(`/chat/conversations/${id}/read`, { method: 'POST' }),
     unread: () => apiRequest('/chat/unread'),
+    createGroup: (payload) => apiRequest('/chat/groups', { method: 'POST', body: payload }),
+    renameGroup: (id, name) =>
+      apiRequest(`/chat/groups/${id}`, { method: 'PATCH', body: { name } }),
+    invite: (id, usernames) =>
+      apiRequest(`/chat/groups/${id}/invites`, { method: 'POST', body: { usernames } }),
+    removeMember: (id, userId) =>
+      apiRequest(`/chat/groups/${id}/members/${userId}`, { method: 'DELETE' }),
+    leaveGroup: (id) => apiRequest(`/chat/groups/${id}/leave`, { method: 'POST' }),
   },
 };
 

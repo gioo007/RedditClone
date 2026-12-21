@@ -1,0 +1,54 @@
+import { startsNewDay } from './chatDays.js';
+
+export function isGroup(conversation) {
+  return conversation?.type === 'group';
+}
+
+export function conversationTitle(conversation) {
+  if (isGroup(conversation)) return conversation.name;
+  return `u/${conversation?.otherUser?.username || 'unknown'}`;
+}
+
+export function memberCountText(count) {
+  return `${count} ${count === 1 ? 'member' : 'members'}`;
+}
+
+export function parseUsernames(text) {
+  const names = text
+    .split(/[\s,]+/)
+    .map((name) => name.replace(/^(\/?u\/|@)/i, '').toLowerCase())
+    .filter(Boolean);
+  return [...new Set(names)];
+}
+
+export function typingText(usernames) {
+  if (usernames.length === 0) return '';
+  if (usernames.length === 1) return `u/${usernames[0]} is typing…`;
+  if (usernames.length === 2) return `u/${usernames[0]} and u/${usernames[1]} are typing…`;
+  return 'Several people are typing…';
+}
+
+export function showsSender(message, previous, meId) {
+  if (message.sender === meId) return false;
+  return !previous || previous.sender !== message.sender || startsNewDay(message, previous);
+}
+
+export function seenByText({ seenCount = 0, recipientCount = 0 }) {
+  if (seenCount === 0 || seenCount >= recipientCount) return '';
+  return `Seen by ${seenCount} of ${recipientCount}`;
+}
+
+export function groupChanges(group, { name, usernames }) {
+  const present = new Set([...group.members, ...group.invited].map((user) => user.username));
+  return {
+    rename: group.name !== name,
+    invite: usernames.filter((username) => !present.has(username)),
+    cancel: group.invited.filter((user) => !usernames.includes(user.username)),
+  };
+}
+
+export function groupErrorText(err, tooFastText) {
+  if (err?.statusCode === 429) return tooFastText;
+  if ([400, 403, 404].includes(err?.statusCode)) return err.details?.[0]?.message || err.message;
+  return 'Something went wrong. Please try again.';
+}

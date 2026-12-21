@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { messageInfoRows } from '../src/utils/messageInfo.js';
+import { groupInfoRows, messageInfoRows } from '../src/utils/messageInfo.js';
 
 const format = (value) => `at ${value}`;
 
@@ -34,5 +34,29 @@ describe('messageInfoRows', () => {
     );
     const edited = messageInfoRows({ sentAt: 'T1', editedAt: 'T4' }, format);
     assert.deepEqual(edited.at(-1), { label: 'Edited', value: 'at T4', done: true });
+  });
+});
+
+describe('groupInfoRows', () => {
+  it('has one row per person between Sent and Edited', () => {
+    const rows = groupInfoRows(
+      {
+        sentAt: 'T1',
+        editedAt: 'T4',
+        recipients: [
+          { user: { username: 'bob' }, deliveredAt: 'T2', readAt: 'T3' },
+          { user: { username: 'cara' }, deliveredAt: 'T2', readAt: null },
+          { user: { username: 'dave' }, deliveredAt: null, readAt: null },
+        ],
+      },
+      format
+    );
+    assert.deepEqual(rows, [
+      { label: 'Sent', value: 'at T1', done: true },
+      { label: 'u/bob', value: 'Seen at T3', done: true },
+      { label: 'u/cara', value: 'Delivered at T2', done: false },
+      { label: 'u/dave', value: 'Not delivered yet', done: false },
+      { label: 'Edited', value: 'at T4', done: true },
+    ]);
   });
 });
