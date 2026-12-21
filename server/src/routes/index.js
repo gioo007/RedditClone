@@ -7,6 +7,7 @@ import feedRoutes from './feed.routes.js';
 import healthRoutes from './health.routes.js';
 import postRoutes from './post.routes.js';
 import searchRoutes from './search.js';
+import searchHistoryRoutes from './searchHistoryRoutes.js';
 import usersRoutes from './users.routes.js';
 import voteRoutes from './vote.routes.js';
 
@@ -21,6 +22,7 @@ router.use('/posts', postRoutes);
 router.use('/posts/:id/comments', postCommentsRouter);
 router.use('/comments', commentRoutes);
 router.use('/search', searchRoutes);
+router.use('/search-history', searchHistoryRoutes);
 router.use('/chat', chatRoutes);
 router.use('/', voteRoutes);
 
