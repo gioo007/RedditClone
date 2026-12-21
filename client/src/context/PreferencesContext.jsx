@@ -9,6 +9,7 @@ const DEFAULT_PREFS = {
   density: 'comfortable', // 'comfortable' | 'compact'
   defaultSort: 'new', // 'new' | 'top'
   showAiSummaries: true,
+  sounds: { notifications: true, chat: true },
   privacy: {
     showOnlineStatus: true,
     allowProfileDiscovery: true,
@@ -29,6 +30,7 @@ function readInitialPrefs() {
       ...DEFAULT_PREFS,
       ...parsed,
       defaultSort: normalizedSort,
+      sounds: { ...DEFAULT_PREFS.sounds, ...(parsed.sounds || {}) },
       privacy: { ...DEFAULT_PREFS.privacy, ...(parsed.privacy || {}) },
     };
   } catch {
@@ -69,6 +71,10 @@ export function PreferencesProvider({ children }) {
     setPrefs((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }));
   }, []);
 
+  const updateSoundPref = useCallback((key, value) => {
+    setPrefs((prev) => ({ ...prev, sounds: { ...prev.sounds, [key]: value } }));
+  }, []);
+
   const updatePrivacyPref = useCallback((key, value) => {
     setPrefs((prev) => ({
       ...prev,
@@ -85,10 +91,11 @@ export function PreferencesProvider({ children }) {
       prefs,
       updatePrefs,
       toggleTheme,
+      updateSoundPref,
       updatePrivacyPref,
       resetPrefs,
     }),
-    [prefs, updatePrefs, toggleTheme, updatePrivacyPref, resetPrefs]
+    [prefs, updatePrefs, toggleTheme, updateSoundPref, updatePrivacyPref, resetPrefs]
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

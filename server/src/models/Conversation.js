@@ -9,6 +9,7 @@ function pairKeyFor(idA, idB) {
 const lastMessageSchema = new mongoose.Schema(
   {
     body: { type: String, default: '' },
+    image: { type: Boolean, default: false },
     sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     createdAt: { type: Date, default: null },
   },

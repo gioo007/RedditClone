@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatTimeAgo } from '../../utils/formatters.js';
+import ChatImage from './ChatImage.jsx';
 
 const MAX_MESSAGE_LENGTH = 2000;
 
@@ -185,7 +186,9 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
           <div
             onContextMenu={handleContextMenu}
             title={hasMenu ? 'Right-click for options' : undefined}
-            className={`whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] ${
+            className={`whitespace-pre-wrap break-words rounded-2xl text-sm leading-relaxed [overflow-wrap:anywhere] ${
+              message.image ? 'p-1.5' : 'px-3.5 py-2'
+            } ${
               own
                 ? 'rounded-br-md bg-hive-honey text-[#FFFDF8] dark:text-[#1F170E]'
                 : 'rounded-bl-md bg-hive-recessed text-hive-ink'
@@ -193,7 +196,12 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
               status === 'failed' ? 'ring-2 ring-red-500/70' : ''
             }`}
           >
-            {message.body}
+            {message.image && <ChatImage message={message} />}
+            {message.image && message.body ? (
+              <p className="max-w-[260px] px-2 pb-0.5 pt-1.5">{message.body}</p>
+            ) : (
+              message.body
+            )}
           </div>
         )}
         <div className="mt-1 flex items-center gap-2 px-1 text-[11px] text-hive-muted">

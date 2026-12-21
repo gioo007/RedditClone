@@ -7,5 +7,6 @@ export { Vote } from './Vote.js';
 export { RefreshToken } from './RefreshToken.js';
 export { Conversation } from './Conversation.js';
 export { Message } from './Message.js';
+export { ChatImage } from './ChatImage.js';
 export { Notification } from './Notification.js';
 export { SavedPost } from './SavedPost.js';

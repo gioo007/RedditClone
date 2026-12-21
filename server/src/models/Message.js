@@ -2,6 +2,14 @@ import mongoose from 'mongoose';
 
 export const MAX_MESSAGE_LENGTH = 2000;
 
+const messageImageSchema = new mongoose.Schema(
+  {
+    width: { type: Number, required: true },
+    height: { type: Number, required: true },
+  },
+  { _id: false }
+);
+
 const messageSchema = new mongoose.Schema(
   {
     conversation: {
@@ -12,11 +20,14 @@ const messageSchema = new mongoose.Schema(
     sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     body: {
       type: String,
-      required: true,
+      default: '',
+      required() {
+        return !this.image;
+      },
       trim: true,
-      minlength: 1,
       maxlength: MAX_MESSAGE_LENGTH,
     },
+    image: { type: messageImageSchema, default: null },
     clientId: { type: String, required: true, minlength: 8, maxlength: 64 },
     deletedAt: { type: Date, default: null },
     editedAt: { type: Date, default: null },

@@ -84,6 +84,7 @@ export const api = {
     start: (payload) => apiRequest('/chat/conversations', { method: 'POST', body: payload }),
     send: (id, payload) =>
       apiRequest(`/chat/conversations/${id}/messages`, { method: 'POST', body: payload }),
+    image: (id, messageId) => apiRequest(`/chat/conversations/${id}/messages/${messageId}/image`),
     messageInfo: (id, messageId) => apiRequest(`/chat/conversations/${id}/messages/${messageId}`),
     editMessage: (id, messageId, body) =>
       apiRequest(`/chat/conversations/${id}/messages/${messageId}`, {

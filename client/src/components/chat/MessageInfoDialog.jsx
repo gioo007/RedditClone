@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/index.js';
+import { previewText } from '../../utils/chatImage.js';
 import { messageInfoRows } from '../../utils/messageInfo.js';
 
 export default function MessageInfoDialog({ conversationId, message, onClose }) {
@@ -57,7 +58,7 @@ export default function MessageInfoDialog({ conversationId, message, onClose }) 
         </div>
 
         <p className="mt-3 line-clamp-3 whitespace-pre-wrap break-words rounded-xl bg-hive-recessed px-3 py-2 text-sm text-hive-ink [overflow-wrap:anywhere]">
-          {message.body}
+          {previewText(message)}
         </p>
 
         {state.status === 'loading' && <p className="mt-4 text-xs text-hive-muted">Loading…</p>}

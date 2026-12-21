@@ -1,9 +1,11 @@
 import mongoose from 'mongoose';
+import { ChatImage } from '../models/ChatImage.js';
 import { Conversation } from '../models/Conversation.js';
 import { Message } from '../models/Message.js';
 import { User } from '../models/User.js';
 import { emitToUser, isUserOnline } from '../realtime/socket.js';
 import { ApiError } from '../utils/ApiError.js';
+import { decodeChatImage } from '../utils/chatImage.js';
 import {
   buildCursorSortAndFilter,
   encodeCursor,
@@ -69,7 +71,8 @@ export function toConversationView(conversation, viewerId) {
             body: last.body,
             sender: idOf(last.sender),
             createdAt: last.createdAt,
-            deleted: !last.body,
+            image: Boolean(last.image),
+            deleted: !last.body && !last.image,
           }
         : null,
     lastMessageAt: conversation.lastMessageAt,
@@ -90,6 +93,10 @@ export function toMessageView(message, viewerId = null) {
     conversation: idOf(message.conversation),
     sender: idOf(message.sender),
     body: message.deletedAt ? '' : message.body,
+    image:
+      message.image && !message.deletedAt
+        ? { width: message.image.width, height: message.image.height }
+        : null,
     clientId: message.clientId,
     createdAt: message.createdAt,
     deleted: Boolean(message.deletedAt),
@@ -284,7 +291,7 @@ export async function startConversation({ userId, username, body, clientId }) {
   };
 }
 
-export async function sendMessage({ userId, conversationId, body, clientId }) {
+export async function sendMessage({ userId, conversationId, body = '', image, clientId }) {
   const conversation = await loadConversationFor(userId, conversationId);
 
   function fromPrior(prior) {
@@ -295,20 +302,28 @@ export async function sendMessage({ userId, conversationId, body, clientId }) {
   const prior = await Message.findOne({ sender: userId, clientId });
   if (prior) return fromPrior(prior);
   if (conversation.status !== 'accepted') throw notAccepted();
+  const picture = image ? decodeChatImage(image.data) : null;
+  const imageSize = image ? { width: image.width, height: image.height } : null;
 
   const otherId = conversation.participants.map(idOf).find((id) => id !== String(userId));
   let message;
   try {
     await withTransaction(async (session) => {
       [message] = await Message.create(
-        [{ conversation: conversation._id, sender: userId, body, clientId }],
+        [{ conversation: conversation._id, sender: userId, body, image: imageSize, clientId }],
         { session }
       );
+      if (picture) await ChatImage.create([{ message: message._id, ...picture }], { session });
       await Conversation.updateOne(
         { _id: conversation._id },
         {
           $set: {
-            lastMessage: { body: message.body, sender: userId, createdAt: message.createdAt },
+            lastMessage: {
+              body: message.body,
+              image: Boolean(picture),
+              sender: userId,
+              createdAt: message.createdAt,
+            },
             lastMessageAt: message.createdAt,
           },
           $inc: { [`unreadCounts.${otherId}`]: 1 },
@@ -337,7 +352,7 @@ export async function sendMessage({ userId, conversationId, body, clientId }) {
   return { message: toMessageView(message, userId), created: true };
 }
 
-async function loadOwnMessage(userId, conversationId, messageId) {
+async function loadMessageFor(userId, conversationId, messageId) {
   const conversation = await loadConversationFor(userId, conversationId);
   const message = mongoose.isValidObjectId(messageId)
     ? await Message.findOne({ _id: messageId, conversation: conversation._id })
@@ -347,7 +362,7 @@ async function loadOwnMessage(userId, conversationId, messageId) {
 }
 
 export async function editMessage({ userId, conversationId, messageId, body }) {
-  const { conversation, message, own } = await loadOwnMessage(userId, conversationId, messageId);
+  const { conversation, message, own } = await loadMessageFor(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('You can only edit your own messages');
   if (message.deletedAt) throw ApiError.badRequest('A deleted message cannot be edited');
   if (message.body === body) return { message: toMessageView(message, userId) };
@@ -382,13 +397,18 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
 }
 
 export async function deleteMessage({ userId, conversationId, messageId }) {
-  const { conversation, message, own } = await loadOwnMessage(userId, conversationId, messageId);
+  const { conversation, message, own } = await loadMessageFor(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('You can only delete your own messages');
 
-  const result = await Message.updateOne(
-    { _id: message._id, deletedAt: null },
-    { $set: { deletedAt: new Date(), body: '' } }
-  );
+  let result;
+  await withTransaction(async (session) => {
+    result = await Message.updateOne(
+      { _id: message._id, deletedAt: null },
+      { $set: { deletedAt: new Date(), body: '', image: null } },
+      { session }
+    );
+    await ChatImage.deleteOne({ message: message._id }, { session });
+  });
   const deleted = await Message.findById(message._id);
   if (result.modifiedCount !== 1) return { message: toMessageView(deleted, userId) };
 
@@ -398,7 +418,7 @@ export async function deleteMessage({ userId, conversationId, messageId }) {
       'lastMessage.sender': message.sender,
       'lastMessage.createdAt': message.createdAt,
     },
-    { $set: { 'lastMessage.body': '' } }
+    { $set: { 'lastMessage.body': '', 'lastMessage.image': false } }
   );
 
   const participantIds = conversation.participants.map(idOf);
@@ -489,7 +509,7 @@ export async function listMessages({ userId, conversationId, cursor, limit }) {
 }
 
 export async function getMessageInfo({ userId, conversationId, messageId }) {
-  const { message, own } = await loadOwnMessage(userId, conversationId, messageId);
+  const { message, own } = await loadMessageFor(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('Only the sender can see message info');
   return {
     message: toMessageView(message, userId),
@@ -500,6 +520,13 @@ export async function getMessageInfo({ userId, conversationId, messageId }) {
       editedAt: message.editedAt || null,
     },
   };
+}
+
+export async function getMessageImage({ userId, conversationId, messageId }) {
+  const { message } = await loadMessageFor(userId, conversationId, messageId);
+  const image = message.image ? await ChatImage.findOne({ message: message._id }) : null;
+  if (!image) throw ApiError.notFound('Image not found');
+  return { mimeType: image.mimeType, data: image.data.toString('base64') };
 }
 
 async function answerRequest({ userId, conversationId, nextStatus }) {

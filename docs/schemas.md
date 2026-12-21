@@ -6,7 +6,7 @@ This document summarizes the **MongoDB / Mongoose database schemas** (`server/sr
 
 ## 1. Database Schema Overview (MongoDB / Mongoose)
 
-The database uses **11 normalized collections** exported from `server/src/models/index.js`. All schemas disable `__v` (`versionKey: false`) and store `createdAt`; all except `messages`, `savedposts` and `refreshtokens` also store `updatedAt`, keeping `_id` consistent across both Mongoose documents and `.lean()` queries.
+The database uses **12 normalized collections** exported from `server/src/models/index.js`. All schemas disable `__v` (`versionKey: false`) and store `createdAt`; all except `messages`, `chatimages`, `savedposts` and `refreshtokens` also store `updatedAt`, keeping `_id` consistent across both Mongoose documents and `.lean()` queries.
 
 ```text
 User (1) ──────< Membership >────── (1) Community
@@ -112,7 +112,7 @@ One-to-one chat between two users, including chat requests.
   - `pairKey`: `"<smallerId>:<largerId>"` (one conversation per pair of users)
   - `requestedBy`: `ObjectId -> User` (who sent the first message)
   - `status`: `'pending' | 'accepted' | 'ignored'` (an ignored request still looks pending to its requester)
-  - `lastMessage`: `{ body, sender, createdAt }` (list preview; an empty `body` means that message was deleted); `lastMessageAt`: `Date` (sort key)
+  - `lastMessage`: `{ body, image, sender, createdAt }` (list preview; `image` is a `Boolean`; an empty `body` without an image means that message was deleted); `lastMessageAt`: `Date` (sort key)
   - `unreadCounts`: `Map<userId, Number>`
 - **Indexes:** **Unique `{ pairKey: 1 }`** (safe under simultaneous "start chat"); `{ participants: 1, lastMessageAt: -1, _id: -1 }`.
 
@@ -120,7 +120,8 @@ One-to-one chat between two users, including chat requests.
 
 - **Fields:**
   - `conversation`: `ObjectId -> Conversation`; `sender`: `ObjectId -> User`
-  - `body`: `String` (trimmed, 1-2000 characters, plain text)
+  - `body`: `String` (trimmed, up to 2000 characters, plain text; required unless the message has an image)
+  - `image`: `{ width, height } | null` (the bytes are in `chatimages`)
   - `clientId`: `String` (idempotency key created by the client once per message and reused on retries)
   - `editedAt`: `Date | null` (last edit by the sender)
   - `deletedAt`: `Date | null` (deleted for everyone; `body` is erased at the same time)
@@ -158,6 +159,15 @@ Login sessions. Only a hash of each refresh token is stored.
   - `userId`: `ObjectId -> User` (required); `tokenHash`: `String` (required); `familyId`: `String` (required; groups the tokens of one login)
   - `expiresAt`: `Date` (required); `usedAt`: `Date | null` (set when the token is exchanged for a new one)
 - **Indexes:** Unique `tokenHash`; `userId`; `familyId`; TTL on `expiresAt` (MongoDB deletes expired tokens by itself).
+
+### 1.12 `chatimages` (`server/src/models/ChatImage.js`)
+
+The picture of a chat message, kept apart so message lists stay small.
+
+- **Fields:**
+  - `message`: `ObjectId -> Message` (required); `mimeType`: `'image/jpeg' | 'image/png' | 'image/webp'`; `data`: `Buffer` (at most 500 KB)
+- **Indexes:** **Unique `{ message: 1 }`** (one image per message).
+- Saved and deleted in the same transaction as its message.
 
 ---
 

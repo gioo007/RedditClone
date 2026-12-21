@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
+import { soundPlayer } from '../utils/sounds.js';
 
 function ToggleRow({ id, title, description, checked, onChange }) {
   return (
@@ -56,7 +57,7 @@ export default function SettingsPage() {
   const { logout } = useAuth();
   const { activeUser, isAuthenticated, updateCurrentProfile, updateNotificationPref, pushToast } =
     useHive();
-  const { prefs, updatePrefs, updatePrivacyPref, resetPrefs } = usePreferences();
+  const { prefs, updatePrefs, updateSoundPref, updatePrivacyPref, resetPrefs } = usePreferences();
   const notificationPrefs = {
     replies: true,
     upvotes: true,
@@ -553,6 +554,35 @@ export default function SettingsPage() {
                     />
                   </div>
                 )}
+              </div>
+
+              <div className="rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6">
+                <h2 className="text-base font-extrabold text-hive-ink">Sounds</h2>
+                <p className="mt-0.5 text-xs text-hive-muted">
+                  Saved in this browser. Turn one on to hear it.
+                </p>
+                <div className="mt-2 divide-y divide-hive-border">
+                  <ToggleRow
+                    id="sound-notifications"
+                    title="Notification sound"
+                    description="Play a bell when a new notification arrives."
+                    checked={prefs.sounds.notifications}
+                    onChange={(v) => {
+                      updateSoundPref('notifications', v);
+                      if (v) soundPlayer.play('notification');
+                    }}
+                  />
+                  <ToggleRow
+                    id="sound-chat"
+                    title="Chat sound"
+                    description="Play a short sound for new messages, except in the chat you are reading."
+                    checked={prefs.sounds.chat}
+                    onChange={(v) => {
+                      updateSoundPref('chat', v);
+                      if (v) soundPlayer.play('chat');
+                    }}
+                  />
+                </div>
               </div>
 
               <div className="rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6">

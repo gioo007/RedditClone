@@ -1,21 +1,59 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import {
+  CHAT_IMAGE_TYPES,
+  checkImageFile,
+  imageSrc,
+  prepareChatImage,
+} from '../../utils/chatImage.js';
 
 const MAX_MESSAGE_LENGTH = 2000;
 const COUNTER_FROM = 1800;
 
-export default function MessageComposer({ onSend, onTyping, disabled = false, placeholder, hint }) {
+export default function MessageComposer({
+  onSend,
+  onTyping,
+  disabled = false,
+  placeholder,
+  hint,
+  allowImages = false,
+}) {
   const [text, setText] = useState('');
+  const [picture, setPicture] = useState(null);
+  const [preparing, setPreparing] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const fileRef = useRef(null);
+  const textRef = useRef(null);
   const trimmed = text.trim();
   const tooLong = text.length > MAX_MESSAGE_LENGTH;
-  const canSend = !disabled && trimmed.length > 0 && !tooLong;
+  const canSend = !disabled && !preparing && (trimmed.length > 0 || Boolean(picture)) && !tooLong;
 
   function submit() {
     if (!canSend) return;
-    const result = onSend(trimmed);
+    const result = onSend(trimmed, picture);
     setText('');
+    setPicture(null);
+    setImageError('');
     Promise.resolve(result).then((sent) => {
       if (sent === false) setText((current) => current || trimmed);
     });
+  }
+
+  async function choosePicture(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const problem = checkImageFile(file);
+    setImageError(problem || '');
+    if (problem) return;
+    setPreparing(true);
+    try {
+      setPicture(await prepareChatImage(file));
+      textRef.current?.focus();
+    } catch {
+      setImageError('This image couldn’t be opened. Try another one.');
+    } finally {
+      setPreparing(false);
+    }
   }
 
   function handleKeyDown(event) {
@@ -28,6 +66,29 @@ export default function MessageComposer({ onSend, onTyping, disabled = false, pl
   return (
     <div className="border-t border-hive-border bg-hive-surface p-3">
       {hint && <p className="mb-2 text-xs font-semibold text-hive-muted">{hint}</p>}
+      {imageError && (
+        <p role="alert" className="mb-2 text-xs font-semibold text-red-600">
+          {imageError}
+        </p>
+      )}
+      {preparing && <p className="mb-2 text-xs text-hive-muted">Preparing image…</p>}
+      {picture && !preparing && (
+        <div className="relative mb-2 inline-block">
+          <img
+            src={imageSrc(picture)}
+            alt="Selected"
+            className="h-24 max-w-[200px] rounded-xl border border-hive-border object-cover"
+          />
+          <button
+            type="button"
+            onClick={() => setPicture(null)}
+            aria-label="Remove image"
+            className="absolute -right-2 -top-2 h-6 w-6 rounded-full border border-hive-border bg-hive-elevated text-xs font-bold text-hive-ink hover:bg-hive-recessed"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <form
         className="flex items-end gap-2"
         onSubmit={(event) => {
@@ -35,10 +96,34 @@ export default function MessageComposer({ onSend, onTyping, disabled = false, pl
           submit();
         }}
       >
+        {allowImages && (
+          <>
+            <input
+              ref={fileRef}
+              type="file"
+              accept={CHAT_IMAGE_TYPES.join(',')}
+              onChange={choosePicture}
+              className="hidden"
+              tabIndex={-1}
+              aria-hidden="true"
+            />
+            <button
+              type="button"
+              disabled={disabled || preparing}
+              onClick={() => fileRef.current?.click()}
+              aria-label="Add an image"
+              title="Add an image"
+              className="h-10 w-10 shrink-0 rounded-full text-lg hover:bg-hive-recessed disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              📎
+            </button>
+          </>
+        )}
         <label htmlFor="chat-composer" className="sr-only">
           Message
         </label>
         <textarea
+          ref={textRef}
           id="chat-composer"
           rows={1}
           value={text}

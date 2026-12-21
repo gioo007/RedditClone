@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/index.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useChat, useChatEvent } from '../../context/ChatContext.jsx';
 import { useHive } from '../../context/HiveContext.jsx';
+import { dayLabel, startsNewDay } from '../../utils/chatDays.js';
+import { chatImageCache, imageKey, imageSrc } from '../../utils/chatImage.js';
 import {
   applyReceipts,
   markDeleted,
@@ -221,7 +231,7 @@ export default function ConversationView({ conversationId }) {
     }
   }
 
-  async function deliver(text, clientId) {
+  async function deliver(text, clientId, picture = null) {
     typingNotifier.stop();
     const tempId = `tmp-${clientId}`;
     const optimistic = {
@@ -230,9 +240,12 @@ export default function ConversationView({ conversationId }) {
       conversation: conversationId,
       sender: meId,
       body: text,
+      image: picture && { width: picture.width, height: picture.height },
+      picture,
       createdAt: new Date().toISOString(),
       pending: true,
     };
+    if (picture) chatImageCache.put(imageKey(optimistic), Promise.resolve(imageSrc(picture)));
     nearBottomRef.current = true;
     setMessages((prev) =>
       mergeMessages(
@@ -241,7 +254,13 @@ export default function ConversationView({ conversationId }) {
       )
     );
     try {
-      const res = await api.chat.send(conversationId, { body: text, clientId });
+      const res = await api.chat.send(conversationId, {
+        body: text,
+        clientId,
+        ...(picture && {
+          image: { data: picture.data, width: picture.width, height: picture.height },
+        }),
+      });
       setMessages((prev) => mergeMessages(prev, [res.data.message]));
     } catch (err) {
       setMessages((prev) =>
@@ -334,16 +353,29 @@ export default function ConversationView({ conversationId }) {
           </div>
         )}
         {loading && <p className="text-center text-xs text-hive-muted">Loading messages…</p>}
-        {messages.map((message) => (
-          <MessageBubble
-            key={message._id}
-            message={message}
-            own={message.sender === meId}
-            onRetry={(failed) => deliver(failed.body, failed.clientId)}
-            onInfo={setInfoFor}
-            onEdit={editMessage}
-            onDelete={deleteMessage}
-          />
+        {messages.map((message, index) => (
+          <Fragment key={message._id}>
+            {startsNewDay(message, messages[index - 1]) && (
+              <div className="flex items-center gap-3 py-2">
+                <span aria-hidden="true" className="h-px flex-1 bg-hive-border" />
+                <time
+                  dateTime={message.createdAt}
+                  className="text-[11px] font-bold text-hive-muted"
+                >
+                  {dayLabel(message.createdAt)}
+                </time>
+                <span aria-hidden="true" className="h-px flex-1 bg-hive-border" />
+              </div>
+            )}
+            <MessageBubble
+              message={message}
+              own={message.sender === meId}
+              onRetry={(failed) => deliver(failed.body, failed.clientId, failed.picture)}
+              onInfo={setInfoFor}
+              onEdit={editMessage}
+              onDelete={deleteMessage}
+            />
+          </Fragment>
         ))}
       </div>
 
@@ -353,7 +385,10 @@ export default function ConversationView({ conversationId }) {
 
       <MessageComposer
         disabled={!canSend}
-        onSend={(text) => deliver(text, newClientId())}
+        allowImages
+        onSend={(text, picture) => {
+          deliver(text, newClientId(), picture);
+        }}
         onTyping={(hasText) => (hasText ? typingNotifier.typed() : typingNotifier.stop())}
         placeholder={
           canSend ? `Message u/${other.username || ''}` : 'You can send messages once accepted'

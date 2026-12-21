@@ -4,6 +4,7 @@ import {
   editMessage,
   findConversationWith,
   getConversation,
+  getMessageImage,
   getMessageInfo,
   getUnreadSummary,
   ignoreRequest,
@@ -30,11 +31,12 @@ export const startChat = asyncHandler(async (req, res) => {
 });
 
 export const postMessage = asyncHandler(async (req, res) => {
-  const { body, clientId } = req.body;
+  const { body, image, clientId } = req.body;
   const result = await sendMessage({
     userId: req.user._id,
     conversationId: req.params.id,
     body,
+    image,
     clientId,
   });
   return ok(res, { message: result.message }, result.created ? 201 : 200);
@@ -50,6 +52,16 @@ export const getOneMessageInfo = asyncHandler(async (req, res) =>
     })
   )
 );
+
+export const getOneMessageImage = asyncHandler(async (req, res) => {
+  const image = await getMessageImage({
+    userId: req.user._id,
+    conversationId: req.params.id,
+    messageId: req.params.messageId,
+  });
+  res.set('Cache-Control', 'private, no-store');
+  return ok(res, image);
+});
 
 export const patchMessage = asyncHandler(async (req, res) =>
   ok(

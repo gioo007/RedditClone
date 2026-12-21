@@ -626,6 +626,15 @@ components:
         createdAt:
           type: string
           format: date-time
+        image:
+          type: object
+          nullable: true
+          description: Set when the message has an image; load it from the image endpoint
+          properties:
+            width:
+              type: integer
+            height:
+              type: integer
         edited:
           type: boolean
           description: True when the sender changed the text after sending
@@ -661,6 +670,8 @@ components:
           properties:
             body:
               type: string
+            image:
+              type: boolean
             sender:
               $ref: '#/components/schemas/ObjectId'
             createdAt:
@@ -697,6 +708,36 @@ components:
           type: string
           minLength: 1
           maxLength: 2000
+        clientId:
+          type: string
+          minLength: 8
+          maxLength: 64
+          description: Reuse the same value when retrying the same message
+
+    ChatSendInput:
+      type: object
+      required: [clientId]
+      description: Needs a body, an image, or both
+      properties:
+        body:
+          type: string
+          maxLength: 2000
+        image:
+          type: object
+          required: [data, width, height]
+          properties:
+            data:
+              type: string
+              format: byte
+              description: Base64 JPG, PNG or WebP, at most 500 KB when decoded
+            width:
+              type: integer
+              minimum: 1
+              maximum: 4096
+            height:
+              type: integer
+              minimum: 1
+              maximum: 4096
         clientId:
           type: string
           minLength: 8
@@ -2407,7 +2448,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ChatMessageInput'
+              $ref: '#/components/schemas/ChatSendInput'
       responses:
         '200':
           description: Repeat of an already stored message
@@ -2545,7 +2586,7 @@ paths:
       tags: [Chat]
       summary: Delete your own message for everyone
       description: >
-        Erases the text; both participants see "This message was deleted". Pushes
+        Erases the text and the image; both participants see "This message was deleted". Pushes
         `chat:message-deleted` to both. Repeating it returns 200 and announces nothing.
       security:
         - bearerAuth: []
@@ -2570,6 +2611,45 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /chat/conversations/{id}/messages/{messageId}/image:
+    get:
+      tags: [Chat]
+      summary: The image of a message (conversation participants only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ObjectIdPathParam'
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+      responses:
+        '200':
+          description: The image as base64
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      mimeType:
+                        type: string
+                        enum: [image/jpeg, image/png, image/webp]
+                      data:
+                        type: string
+                        format: byte
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
 

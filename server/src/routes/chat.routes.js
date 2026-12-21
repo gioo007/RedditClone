@@ -4,6 +4,7 @@ import {
   getConversationWith,
   getMessages,
   getOneConversation,
+  getOneMessageImage,
   getOneMessageInfo,
   getUnread,
   postAccept,
@@ -70,6 +71,12 @@ router.get(
   '/conversations/:id/messages/:messageId',
   validate({ params: messageParamsSchema }),
   getOneMessageInfo
+);
+
+router.get(
+  '/conversations/:id/messages/:messageId/image',
+  validate({ params: messageParamsSchema }),
+  getOneMessageImage
 );
 
 router.patch(
