@@ -15,10 +15,12 @@ import {
 } from '../components/Icons.jsx';
 import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
 import PostCard from '../components/PostCard.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
 import { useApiHealth } from '../hooks/useApiHealth.js';
 import { useCursorPagination } from '../hooks/useCursorPagination.js';
+import { useSavedPosts } from '../hooks/useSavedPosts.js';
 import { formatCompact } from '../utils/formatters.js';
 import { applyPostMutationToList } from '../utils/hiveHelpers.js';
 
@@ -44,24 +46,15 @@ function FeedSkeleton() {
 }
 
 export default function HomePage({ mode = 'home' }) {
-  const {
-    communities,
-    savedPostIds,
-    activeUser,
-    isAuthenticated,
-    toggleJoinCommunity,
-    subscribePostEvents,
-  } = useHive();
+  const { communities, activeUser, isAuthenticated, toggleJoinCommunity, subscribePostEvents } =
+    useHive();
+  const { isLoading: authLoading } = useAuth();
   const { prefs, updatePrefs } = usePreferences();
   const { loading: healthLoading, health } = useApiHealth();
 
   const defaultSort = mode === 'popular' ? 'top' : prefs.defaultSort === 'top' ? 'top' : 'new';
   const [sort, setSort] = useState(defaultSort);
   const [feedScope, setFeedScope] = useState(isAuthenticated ? 'joined' : 'all');
-
-  // Saved posts state (resolved by ID when mode === 'saved')
-  const [savedPosts, setSavedPosts] = useState([]);
-  const [savedLoading, setSavedLoading] = useState(false);
 
   useEffect(() => {
     setSort(mode === 'popular' ? 'top' : prefs.defaultSort === 'top' ? 'top' : 'new');
@@ -101,56 +94,28 @@ export default function HomePage({ mode = 'home' }) {
     limit: 20,
   });
 
-  // Load saved posts when viewing /saved
-  useEffect(() => {
-    if (mode !== 'saved') return undefined;
-    let cancelled = false;
-
-    if (savedPostIds.length === 0) {
-      setSavedPosts([]);
-      setSavedLoading(false);
-      return undefined;
-    }
-
-    setSavedLoading(true);
-    Promise.all(savedPostIds.map((id) => socialService.getPost(id).catch(() => null)))
-      .then((responses) => {
-        if (cancelled) return;
-        const resolved = responses
-          .map((res) => res?.data)
-          .filter((post) => post && !post.isDeleted && !post.isRemoved);
-        setSavedPosts(resolved);
-      })
-      .finally(() => {
-        if (!cancelled) setSavedLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, savedPostIds]);
-
   // Keep visible posts synchronized with mutations (votes, edits, summaries, deletes, mod-removes)
   useEffect(() => {
     return subscribePostEvents((event) => {
       setFeedPosts((prev) => applyPostMutationToList(prev, event));
-      setSavedPosts((prev) => applyPostMutationToList(prev, event));
     });
   }, [subscribePostEvents, setFeedPosts]);
 
-  const visibleSavedPosts = useMemo(() => {
-    const list = [...savedPosts];
-    if (sort === 'top') {
-      list.sort((a, b) => b.score - a.score);
-    } else {
-      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    }
-    return list;
-  }, [savedPosts, sort]);
-
-  const visiblePosts = mode === 'saved' ? visibleSavedPosts : feedPosts;
-  const isLoading = mode === 'saved' ? savedLoading : feedLoading;
-  const activeError = mode === 'saved' ? null : feedError;
+  const saved = useSavedPosts({ enabled: mode === 'saved' });
+  const list =
+    mode === 'saved'
+      ? { ...saved, loading: saved.loading || authLoading }
+      : {
+          posts: feedPosts,
+          loading: feedLoading,
+          loadingMore,
+          error: feedError,
+          loadMoreError,
+          hasMore,
+          loadMore,
+          reload,
+        };
+  const signedOutOfSaved = mode === 'saved' && !isAuthenticated;
 
   const trendingHives = useMemo(
     () => [...communities].sort((a, b) => b.memberCount - a.memberCount).slice(0, 5),
@@ -263,79 +228,81 @@ export default function HomePage({ mode = 'home' }) {
         )}
 
         {/* Sort & filter toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hive-border bg-hive-surface px-3 py-2">
-          <div className="flex items-center gap-1" role="tablist" aria-label="Sort posts">
-            {[
-              { id: 'new', label: 'New', icon: ClockIcon },
-              { id: 'top', label: 'Top', icon: TrophyIcon },
-            ].map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={sort === id}
-                onClick={() => setSort(id)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                  sort === id
-                    ? 'bg-hive-nectar text-hive-honey'
-                    : 'text-hive-muted hover:bg-hive-recessed hover:text-hive-ink'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-
-          {mode === 'home' && isAuthenticated && (
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              <button
-                type="button"
-                onClick={() => setFeedScope('joined')}
-                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition ${
-                  feedScope === 'joined'
-                    ? 'bg-hive-ink text-hive-surface'
-                    : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
-                }`}
-              >
-                My Hives
-              </button>
-              <button
-                type="button"
-                onClick={() => setFeedScope('all')}
-                className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition ${
-                  feedScope === 'all'
-                    ? 'bg-hive-ink text-hive-surface'
-                    : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
-                }`}
-              >
-                All Hives
-              </button>
+        {mode !== 'saved' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hive-border bg-hive-surface px-3 py-2">
+            <div className="flex items-center gap-1" role="tablist" aria-label="Sort posts">
+              {[
+                { id: 'new', label: 'New', icon: ClockIcon },
+                { id: 'top', label: 'Top', icon: TrophyIcon },
+              ].map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={sort === id}
+                  onClick={() => setSort(id)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    sort === id
+                      ? 'bg-hive-nectar text-hive-honey'
+                      : 'text-hive-muted hover:bg-hive-recessed hover:text-hive-ink'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{label}</span>
+                </button>
+              ))}
             </div>
-          )}
-        </div>
+
+            {mode === 'home' && isAuthenticated && (
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => setFeedScope('joined')}
+                  className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                    feedScope === 'joined'
+                      ? 'bg-hive-ink text-hive-surface'
+                      : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
+                  }`}
+                >
+                  My Hives
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFeedScope('all')}
+                  className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                    feedScope === 'all'
+                      ? 'bg-hive-ink text-hive-surface'
+                      : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
+                  }`}
+                >
+                  All Hives
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Feed list */}
-        {isLoading ? (
+        {list.loading ? (
           <FeedSkeleton />
-        ) : activeError ? (
+        ) : list.error ? (
           <div className="rounded-2xl border border-red-200 bg-hive-surface px-6 py-10 text-center shadow-hive dark:border-red-900/50">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300">
               <AlertCircleIcon className="h-6 w-6" />
             </div>
             <h2 className="mt-3 text-base font-bold text-hive-ink">Could not load posts</h2>
             <p className="mx-auto mt-1 max-w-md text-sm text-hive-muted">
-              {activeError.message || 'The API returned an error while loading this feed.'}
+              {list.error.message || 'The API returned an error while loading this feed.'}
             </p>
             <button
               type="button"
-              onClick={reload}
+              onClick={list.reload}
               className="mt-4 rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
             >
               Retry
             </button>
           </div>
-        ) : visiblePosts.length === 0 ? (
+        ) : list.posts.length === 0 && !list.hasMore ? (
           <div className="rounded-2xl border border-hive-border bg-hive-surface px-6 py-12 text-center shadow-hive">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-hive-nectar text-hive-honey">
               {mode === 'saved' ? (
@@ -345,19 +312,25 @@ export default function HomePage({ mode = 'home' }) {
               )}
             </div>
             <h2 className="mt-3 text-base font-bold text-hive-ink">
-              {mode === 'saved' ? 'No saved posts yet' : 'No posts in this view yet'}
+              {signedOutOfSaved
+                ? 'Sign in to see your saved posts'
+                : mode === 'saved'
+                  ? 'No saved posts yet'
+                  : 'No posts in this view yet'}
             </h2>
             <p className="mx-auto mt-1 max-w-sm text-sm text-hive-muted">
-              {mode === 'saved'
-                ? 'Tap Save on any thread in your feed to keep it right here.'
-                : 'Be the first bee to start a thread or explore more hives.'}
+              {signedOutOfSaved
+                ? 'Saved posts are kept with your account, so you can find them on any device.'
+                : mode === 'saved'
+                  ? 'Tap Save on any thread in your feed to keep it right here.'
+                  : 'Be the first bee to start a thread or explore more hives.'}
             </p>
             <div className="mt-5 flex justify-center gap-2.5">
               <Link
-                to={mode === 'saved' ? '/' : isAuthenticated ? '/submit' : '/login'}
+                to={!isAuthenticated ? '/login' : mode === 'saved' ? '/' : '/submit'}
                 className="rounded-full bg-hive-honey px-4 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
               >
-                {mode === 'saved' ? 'Browse Feed' : isAuthenticated ? 'Create Post' : 'Sign In'}
+                {!isAuthenticated ? 'Sign In' : mode === 'saved' ? 'Browse Feed' : 'Create Post'}
               </Link>
               <Link
                 to="/explore"
@@ -369,20 +342,18 @@ export default function HomePage({ mode = 'home' }) {
           </div>
         ) : (
           <div className="space-y-3">
-            {visiblePosts.map((post) => (
+            {list.posts.map((post) => (
               <PostCard key={post._id} post={post} />
             ))}
 
-            {mode !== 'saved' && (
-              <InfiniteScrollFooter
-                hasMore={hasMore}
-                loading={feedLoading}
-                loadingMore={loadingMore}
-                loadMoreError={loadMoreError}
-                itemCount={visiblePosts.length}
-                onLoadMore={loadMore}
-              />
-            )}
+            <InfiniteScrollFooter
+              hasMore={list.hasMore}
+              loading={list.loading}
+              loadingMore={list.loadingMore}
+              loadMoreError={list.loadMoreError}
+              itemCount={list.posts.length}
+              onLoadMore={list.loadMore}
+            />
           </div>
         )}
       </section>

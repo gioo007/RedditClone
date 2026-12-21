@@ -15,13 +15,10 @@ async function startServer() {
     console.log(`[server] Swagger UI available at http://localhost:${env.port}/api/docs`);
   });
 
-  // Socket.IO shares the HTTP server and port with Express (path /socket.io).
-  // With REDIS_URL set it also joins the other backend servers through Redis.
   await initSocket(server);
 
   const shutdown = async (signal) => {
     console.log(`\n[server] Received ${signal}. Shutting down gracefully...`);
-    // Closing Socket.IO also closes the HTTP server it is attached to.
     await closeSocket();
     await disconnectDB();
     process.exit(0);

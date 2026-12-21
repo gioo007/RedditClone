@@ -2,10 +2,6 @@ import { useEffect, useState } from 'react';
 import api from '../../api/index.js';
 import { messageInfoRows } from '../../utils/messageInfo.js';
 
-/**
- * "Message info" window for one of your own messages: when it was sent, delivered and
- * seen. Loads fresh times from the server each time it opens.
- */
 export default function MessageInfoDialog({ conversationId, message, onClose }) {
   const [state, setState] = useState({ status: 'loading', info: null });
 

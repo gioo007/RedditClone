@@ -19,10 +19,6 @@ function ok(res, data, status = 200) {
   return res.status(status).json({ success: true, data });
 }
 
-/**
- * POST /api/chat/conversations
- * Starts a chat (first message becomes a pending request). 201 when new, 200 when repeated.
- */
 export const startChat = asyncHandler(async (req, res) => {
   const { username, body, clientId } = req.body;
   const result = await startConversation({ userId: req.user._id, username, body, clientId });
@@ -33,10 +29,6 @@ export const startChat = asyncHandler(async (req, res) => {
   );
 });
 
-/**
- * POST /api/chat/conversations/:id/messages
- * Sends a message. Idempotent per clientId: 201 when new, 200 when repeated.
- */
 export const postMessage = asyncHandler(async (req, res) => {
   const { body, clientId } = req.body;
   const result = await sendMessage({
@@ -48,10 +40,6 @@ export const postMessage = asyncHandler(async (req, res) => {
   return ok(res, { message: result.message }, result.created ? 201 : 200);
 });
 
-/**
- * GET /api/chat/conversations/:id/messages/:messageId
- * Sent, delivered, seen and edited times of the caller's own message.
- */
 export const getOneMessageInfo = asyncHandler(async (req, res) =>
   ok(
     res,
@@ -63,10 +51,6 @@ export const getOneMessageInfo = asyncHandler(async (req, res) =>
   )
 );
 
-/**
- * PATCH /api/chat/conversations/:id/messages/:messageId
- * Changes the text of the caller's own message.
- */
 export const patchMessage = asyncHandler(async (req, res) =>
   ok(
     res,
@@ -79,10 +63,6 @@ export const patchMessage = asyncHandler(async (req, res) =>
   )
 );
 
-/**
- * DELETE /api/chat/conversations/:id/messages/:messageId
- * Deletes the caller's own message for everyone. Repeating it is fine (200).
- */
 export const removeMessage = asyncHandler(async (req, res) =>
   ok(
     res,
@@ -94,7 +74,6 @@ export const removeMessage = asyncHandler(async (req, res) =>
   )
 );
 
-/** GET /api/chat/conversations?folder=chats|requests */
 export const getConversations = asyncHandler(async (req, res) => {
   const { folder, cursor, limit } = req.query;
   const { items, pagination } = await listConversations({
@@ -106,17 +85,14 @@ export const getConversations = asyncHandler(async (req, res) => {
   return res.status(200).json({ success: true, data: items, pagination });
 });
 
-/** GET /api/chat/conversations/with/:username */
 export const getConversationWith = asyncHandler(async (req, res) =>
   ok(res, await findConversationWith({ userId: req.user._id, username: req.params.username }))
 );
 
-/** GET /api/chat/conversations/:id */
 export const getOneConversation = asyncHandler(async (req, res) =>
   ok(res, await getConversation({ userId: req.user._id, conversationId: req.params.id }))
 );
 
-/** GET /api/chat/conversations/:id/messages (newest first) */
 export const getMessages = asyncHandler(async (req, res) => {
   const { items, pagination } = await listMessages({
     userId: req.user._id,
@@ -127,22 +103,18 @@ export const getMessages = asyncHandler(async (req, res) => {
   return res.status(200).json({ success: true, data: items, pagination });
 });
 
-/** POST /api/chat/conversations/:id/accept */
 export const postAccept = asyncHandler(async (req, res) =>
   ok(res, await acceptRequest({ userId: req.user._id, conversationId: req.params.id }))
 );
 
-/** POST /api/chat/conversations/:id/ignore */
 export const postIgnore = asyncHandler(async (req, res) =>
   ok(res, await ignoreRequest({ userId: req.user._id, conversationId: req.params.id }))
 );
 
-/** POST /api/chat/conversations/:id/read */
 export const postRead = asyncHandler(async (req, res) =>
   ok(res, await markRead({ userId: req.user._id, conversationId: req.params.id }))
 );
 
-/** GET /api/chat/unread */
 export const getUnread = asyncHandler(async (req, res) =>
   ok(res, await getUnreadSummary(req.user._id))
 );

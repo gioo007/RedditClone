@@ -53,3 +53,8 @@ export function applyPostMutationToList(list, event) {
       return list;
   }
 }
+
+export function mergeSavedPostIds(loadedIds, changes) {
+  const added = Object.keys(changes).filter((id) => changes[id] && !loadedIds.includes(id));
+  return [...added, ...loadedIds.filter((id) => changes[id] !== false)];
+}

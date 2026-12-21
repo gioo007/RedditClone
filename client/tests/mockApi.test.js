@@ -44,6 +44,25 @@ describe('HivePost Frontend Mock API Adapter', () => {
     assert.equal(cleared.data.userVote, 0);
   });
 
+  it('saves posts most recent first, and unsaves them', async () => {
+    const first = '65f1a2b3c4d5e6f7a8b9c201';
+    const second = '65f1a2b3c4d5e6f7a8b9c202';
+    await handleMockRequest(`/posts/${first}/save`, { method: 'PUT' });
+    await handleMockRequest(`/posts/${first}/save`, { method: 'PUT' });
+    const saved = await handleMockRequest(`/posts/${second}/save`, { method: 'PUT' });
+    assert.deepEqual(saved.data, { postId: second, saved: true });
+
+    const list = await handleMockRequest('/users/me/saved');
+    assert.deepEqual(
+      list.data.map((post) => post._id),
+      [second, first]
+    );
+
+    await handleMockRequest(`/posts/${second}/save`, { method: 'DELETE' });
+    const ids = await handleMockRequest('/users/me/saved/ids');
+    assert.deepEqual(ids.data, [first]);
+  });
+
   it('POST /posts/:id/summary generates and caches AI summary', async () => {
     const postId = '65f1a2b3c4d5e6f7a8b9c201';
     const first = await handleMockRequest(`/posts/${postId}/summary`, { method: 'POST' });

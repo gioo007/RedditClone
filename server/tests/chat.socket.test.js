@@ -532,7 +532,6 @@ describe('Chat sockets: live seen ticks', () => {
     const aliceGets = waitFor(aliceSocket, 'chat:receipts');
     await api('GET', `/chat/conversations/${id}/messages`, bob);
 
-    // Includes the chat's opening "hi" from acceptedChat(), also by alice.
     const payload = await aliceGets;
     assert.equal(payload.conversationId, id);
     assert.equal(payload.receipts.length, 2);
@@ -550,7 +549,7 @@ describe('Chat sockets: live seen ticks', () => {
     await api('POST', `/chat/conversations/${id}/read`, bob);
     const payload = await aliceGets;
     assert.equal(payload.conversationId, id);
-    assert.equal(payload.receipts.length, 3); // with the opening "hi"
+    assert.equal(payload.receipts.length, 3);
     assert.ok(payload.receipts.every((r) => r.receipt === 'seen'));
     for (const messageId of [first, second]) {
       assert.ok(payload.receipts.some((r) => r.messageId === messageId));

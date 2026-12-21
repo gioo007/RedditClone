@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useHive } from '../context/HiveContext.jsx';
 import { CloseIcon, EditIcon } from './Icons.jsx';
+import { MarkdownHint } from './Markdown.jsx';
 
 function isValidHttpUrl(value) {
   try {
@@ -175,6 +176,7 @@ export default function EditPostModal({ post, onClose, onSaved }) {
             placeholder="Update your post details…"
             className="mt-1 w-full rounded-xl border border-hive-border bg-hive-elevated p-3.5 text-sm leading-relaxed text-hive-ink focus:border-hive-honey focus:outline-none"
           />
+          <MarkdownHint />
         </div>
 
         {post.aiSummary?.text && (

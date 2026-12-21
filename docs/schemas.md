@@ -6,7 +6,7 @@ This document summarizes the **MongoDB / Mongoose database schemas** (`server/sr
 
 ## 1. Database Schema Overview (MongoDB / Mongoose)
 
-The database uses **6 normalized collections** exported from `server/src/models/index.js`. All schemas disable `__v` (`versionKey: false`) and enable `timestamps: true` (`createdAt`, `updatedAt`), keeping `_id` consistent across both Mongoose documents and `.lean()` queries.
+The database uses **11 normalized collections** exported from `server/src/models/index.js`. All schemas disable `__v` (`versionKey: false`) and store `createdAt`; all except `messages`, `savedposts` and `refreshtokens` also store `updatedAt`, keeping `_id` consistent across both Mongoose documents and `.lean()` queries.
 
 ```text
 User (1) ──────< Membership >────── (1) Community
@@ -32,6 +32,7 @@ Stores account credentials and public profile metadata.
   - `passwordHash`: `String` (required, `select: false` + stripped in `toJSON` so hashes never leak)
   - `displayName` (max `50`), `bio` (max `500`), `avatarUrl`, `bannerUrl`: `String`
   - `karma`: `{ post: Number, comment: Number }` (defaults to `0`)
+  - `notificationPrefs`: `{ replies, upvotes, mentions }` booleans (default `true`; returned only to the user themself)
 - **Indexes:** Unique on `username`; unique on `email`.
 
 ### 1.2 `communities` (`server/src/models/Community.js`)
@@ -65,7 +66,7 @@ Stores community posts, denormalized vote/comment counts, and cached AI summarie
 - **Fields:**
   - `title`: `String` (required, `1–300` chars)
   - `type`: `'text' | 'link' | 'image'` (required, default `'text'`)
-  - `content` (max `40,000`), `linkUrl` (required if `type === 'link'`), `imageUrl` (required if `type === 'image'`)
+  - `content` (max `40,000`, Markdown source), `linkUrl` (required if `type === 'link'`), `imageUrl` (required if `type === 'image'`)
   - `author`: `ObjectId -> User` (required)
   - `community`: `ObjectId -> Community` (required)
   - `score`, `upvoteCount`, `downvoteCount`, `commentCount`: Denormalized integers updated via atomic `$inc`
@@ -86,7 +87,7 @@ Uses an **adjacency list (`parentComment`) + bounded `depth`** (`MAX_COMMENT_DEP
   - `author`: `ObjectId -> User` (required)
   - `parentComment`: `ObjectId -> Comment | null` (`null` = top-level comment)
   - `depth`: `Number` (`0..10`)
-  - `content`: `String` (required, `1–10,000` chars)
+  - `content`: `String` (required, `1–10,000` chars, Markdown source)
   - `score`, `upvoteCount`, `downvoteCount`: Denormalized vote counters
   - **Soft-delete & moderation:** `isDeleted`, `isRemoved`, `removedBy`, `removedReason`, `editedAt` (keeps child reply threads intact as `[deleted]` / `[removed]`)
 - **Indexes:** `{ post: 1, score: -1, _id: -1 }`, `{ post: 1, createdAt: 1, _id: 1 }`, plus `author`, `community`, `parentComment`.
@@ -111,7 +112,7 @@ One-to-one chat between two users, including chat requests.
   - `pairKey`: `"<smallerId>:<largerId>"` (one conversation per pair of users)
   - `requestedBy`: `ObjectId -> User` (who sent the first message)
   - `status`: `'pending' | 'accepted' | 'ignored'` (an ignored request still looks pending to its requester)
-  - `lastMessage`: `{ body, sender, createdAt }` (list preview); `lastMessageAt`: `Date` (sort key)
+  - `lastMessage`: `{ body, sender, createdAt }` (list preview; an empty `body` means that message was deleted); `lastMessageAt`: `Date` (sort key)
   - `unreadCounts`: `Map<userId, Number>`
 - **Indexes:** **Unique `{ pairKey: 1 }`** (safe under simultaneous "start chat"); `{ participants: 1, lastMessageAt: -1, _id: -1 }`.
 
@@ -121,7 +122,42 @@ One-to-one chat between two users, including chat requests.
   - `conversation`: `ObjectId -> Conversation`; `sender`: `ObjectId -> User`
   - `body`: `String` (trimmed, 1-2000 characters, plain text)
   - `clientId`: `String` (idempotency key created by the client once per message and reused on retries)
+  - `editedAt`: `Date | null` (last edit by the sender)
+  - `deletedAt`: `Date | null` (deleted for everyone; `body` is erased at the same time)
+  - `deliveredAt`, `readAt`: `Date | null` (reached the recipient's app / seen; returned only to the sender)
 - **Indexes:** `{ conversation: 1, createdAt: -1, _id: -1 }`; **unique `{ sender: 1, clientId: 1 }`** (a double-click or retry stores one message).
+
+### 1.9 `savedposts` (`server/src/models/SavedPost.js`)
+
+Private bookmarks: one record per saved post per user.
+
+- **Fields:**
+  - `user`: `ObjectId -> User` (required); `post`: `ObjectId -> Post` (required)
+  - `createdAt`: `Date` (when it was saved; sort key of the Saved page)
+- **Indexes:** **Unique `{ user: 1, post: 1 }`** (a double-click or retry saves once); `{ user: 1, createdAt: -1, _id: -1 }`.
+
+### 1.10 `notifications` (`server/src/models/Notification.js`)
+
+One entry in a user's notification tray, also pushed live over Socket.IO.
+
+- **Fields:**
+  - `recipient`: `ObjectId -> User` (required); `actor`: `ObjectId -> User | null` (`null` for milestones)
+  - `type`: `'reply' | 'mention' | 'milestone'`; `target`: `'post' | 'comment'` (what was replied to, or where the mention is)
+  - `post`: `ObjectId -> Post` (required); `comment`: `ObjectId -> Comment | null` (the comment to jump to)
+  - `milestone`: `Number | null` (upvotes on a post: `10, 50, 100, 500, 1000`)
+  - `read`: `Boolean`
+  - `dedupeKey`: `String` (what happened, e.g. `comment:<id>` or `milestone:<postId>:10`)
+- **Indexes:** **Unique `{ recipient: 1, dedupeKey: 1 }`** (one event notifies a person once); `{ recipient: 1, createdAt: -1, _id: -1 }`; `{ recipient: 1, read: 1 }`; `post`; `comment`.
+- Deleting or removing a post or comment deletes the notifications that point to it.
+
+### 1.11 `refreshtokens` (`server/src/models/RefreshToken.js`)
+
+Login sessions. Only a hash of each refresh token is stored.
+
+- **Fields:**
+  - `userId`: `ObjectId -> User` (required); `tokenHash`: `String` (required); `familyId`: `String` (required; groups the tokens of one login)
+  - `expiresAt`: `Date` (required); `usedAt`: `Date | null` (set when the token is exchanged for a new one)
+- **Indexes:** Unique `tokenHash`; `userId`; `familyId`; TTL on `expiresAt` (MongoDB deletes expired tokens by itself).
 
 ---
 

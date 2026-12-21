@@ -11,11 +11,13 @@ import {
   TrophyIcon,
 } from '../components/Icons.jsx';
 import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
+import Markdown from '../components/Markdown.jsx';
 import PostCard from '../components/PostCard.jsx';
 import { useChat } from '../context/ChatContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
 import { useCursorPagination } from '../hooks/useCursorPagination.js';
+import { useSavedPosts } from '../hooks/useSavedPosts.js';
 import { formatCompact, formatJoinDate, formatTimeAgo } from '../utils/formatters.js';
 import { applyPostMutationToList } from '../utils/hiveHelpers.js';
 
@@ -23,7 +25,6 @@ export default function ProfilePage() {
   const { username } = useParams();
   const { activeUser, isAuthenticated, savedPostIds, subscribePostEvents } = useHive();
   const { prefs } = usePreferences();
-  // Off in mock mode, where there is no chat server.
   const { enabled: chatEnabled } = useChat();
 
   const targetUsername = username || activeUser?.username || '';
@@ -38,8 +39,7 @@ export default function ProfilePage() {
   const [profileError, setProfileError] = useState(null);
   const [tab, setTab] = useState('posts');
   const [postSort, setPostSort] = useState('new');
-  const [savedPosts, setSavedPosts] = useState([]);
-  const [savedLoading, setSavedLoading] = useState(false);
+  const saved = useSavedPosts({ enabled: isOwnProfile && tab === 'saved' });
 
   const loadProfile = useCallback(async () => {
     if (!targetUsername) {
@@ -129,36 +129,8 @@ export default function ProfilePage() {
   });
 
   useEffect(() => {
-    if (!isOwnProfile || tab !== 'saved') return undefined;
-    let cancelled = false;
-    if (savedPostIds.length === 0) {
-      setSavedPosts([]);
-      setSavedLoading(false);
-      return undefined;
-    }
-
-    setSavedLoading(true);
-    Promise.all(savedPostIds.map((id) => socialService.getPost(id).catch(() => null)))
-      .then((responses) => {
-        if (cancelled) return;
-        const resolved = responses
-          .map((res) => res?.data)
-          .filter((post) => post && !post.isDeleted && !post.isRemoved);
-        setSavedPosts(resolved);
-      })
-      .finally(() => {
-        if (!cancelled) setSavedLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOwnProfile, tab, savedPostIds]);
-
-  useEffect(() => {
     return subscribePostEvents((event) => {
       setUserPosts((prev) => applyPostMutationToList(prev, event));
-      setSavedPosts((prev) => applyPostMutationToList(prev, event));
     });
   }, [subscribePostEvents, setUserPosts]);
 
@@ -498,9 +470,11 @@ export default function ProfilePage() {
                         <span className="text-[11px] italic text-hive-muted">(edited)</span>
                       )}
                     </div>
-                    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-hive-secondary">
-                      {comment.content}
-                    </p>
+                    <Markdown
+                      text={comment.content}
+                      links={false}
+                      className="mt-2 text-sm leading-relaxed text-hive-secondary"
+                    />
                     <p className="mt-2 tabular-nums text-xs font-bold text-hive-honey">
                       {comment.score} nectar
                     </p>
@@ -522,11 +496,24 @@ export default function ProfilePage() {
 
       {tab === 'saved' && isOwnProfile && (
         <div className="space-y-3">
-          {savedLoading ? (
+          {saved.loading ? (
             <div className="animate-pulse space-y-3">
               <div className="h-28 rounded-2xl bg-hive-surface" />
             </div>
-          ) : savedPosts.length === 0 ? (
+          ) : saved.error ? (
+            <div className="rounded-2xl border border-red-200 bg-hive-surface p-8 text-center dark:border-red-900/50">
+              <p className="text-sm font-bold text-red-600 dark:text-red-400">
+                {saved.error.message || 'Could not load saved posts.'}
+              </p>
+              <button
+                type="button"
+                onClick={saved.reload}
+                className="mt-3 rounded-full bg-hive-honey px-4 py-1.5 text-xs font-bold text-[#FFFDF8] dark:text-[#1F170E]"
+              >
+                Retry
+              </button>
+            </div>
+          ) : saved.posts.length === 0 && !saved.hasMore ? (
             <div className="rounded-2xl border border-hive-border bg-hive-surface p-10 text-center">
               <p className="text-sm font-bold text-hive-ink">No saved posts yet</p>
               <p className="mt-1 text-xs text-hive-muted">
@@ -534,7 +521,19 @@ export default function ProfilePage() {
               </p>
             </div>
           ) : (
-            savedPosts.map((post) => <PostCard key={post._id} post={post} />)
+            <>
+              {saved.posts.map((post) => (
+                <PostCard key={post._id} post={post} />
+              ))}
+              <InfiniteScrollFooter
+                hasMore={saved.hasMore}
+                loading={saved.loading}
+                loadingMore={saved.loadingMore}
+                loadMoreError={saved.loadMoreError}
+                itemCount={saved.posts.length}
+                onLoadMore={saved.loadMore}
+              />
+            </>
           )}
         </div>
       )}

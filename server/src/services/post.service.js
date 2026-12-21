@@ -7,10 +7,11 @@ import {
   parsePaginationParams,
 } from '../utils/pagination.js';
 import { generatePostSummary } from './ai.service.js';
+import { notifyMentions, withdrawNotifications } from './notification.service.js';
 import { getUserVotesMap } from './vote.service.js';
 
-const AUTHOR_SELECT = '_id username displayName avatarUrl';
-const COMMUNITY_SELECT = '_id name title iconUrl';
+export const AUTHOR_SELECT = '_id username displayName avatarUrl';
+export const COMMUNITY_SELECT = '_id name title iconUrl';
 
 export function formatPostDto(postDoc, userVote = 0) {
   const raw = typeof postDoc.toObject === 'function' ? postDoc.toObject() : postDoc;
@@ -174,6 +175,7 @@ export async function createPost({
   });
 
   await Community.updateOne({ _id: community._id }, { $inc: { postCount: 1 } });
+  await notifyMentions({ text: content, authorId, postId: post._id });
 
   await post.populate([
     { path: 'author', select: AUTHOR_SELECT },
@@ -210,6 +212,7 @@ export async function updatePost({ postId, userId, updates = {} }) {
     throw ApiError.badRequest('Cannot edit a deleted or removed post');
   }
 
+  const previousContent = post.content;
   let bodyChanged = false;
 
   if (updates.content !== undefined && updates.content !== post.content) {
@@ -247,6 +250,12 @@ export async function updatePost({ postId, userId, updates = {} }) {
   }
 
   await post.save();
+  await notifyMentions({
+    text: post.content,
+    previous: previousContent,
+    authorId: userId,
+    postId: post._id,
+  });
   await post.populate([
     { path: 'author', select: AUTHOR_SELECT },
     { path: 'community', select: COMMUNITY_SELECT },
@@ -271,6 +280,7 @@ export async function deletePost({ postId, userId }) {
   if (!post.isDeleted) {
     post.isDeleted = true;
     await post.save();
+    await withdrawNotifications({ postId: post._id });
   }
 
   if (wasActive) {
@@ -313,6 +323,7 @@ export async function moderateRemovePost({ postId, moderatorId, reason = null })
   post.removedReason = reason && reason.trim() ? reason.trim() : null;
 
   await post.save();
+  await withdrawNotifications({ postId: post._id });
 
   if (wasActive) {
     await Community.updateOne(

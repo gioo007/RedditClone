@@ -9,12 +9,6 @@ const DEFAULT_PREFS = {
   density: 'comfortable', // 'comfortable' | 'compact'
   defaultSort: 'new', // 'new' | 'top'
   showAiSummaries: true,
-  notifications: {
-    replies: true,
-    upvotes: true,
-    mentions: true,
-    hiveDigest: false,
-  },
   privacy: {
     showOnlineStatus: true,
     allowProfileDiscovery: true,
@@ -35,7 +29,6 @@ function readInitialPrefs() {
       ...DEFAULT_PREFS,
       ...parsed,
       defaultSort: normalizedSort,
-      notifications: { ...DEFAULT_PREFS.notifications, ...(parsed.notifications || {}) },
       privacy: { ...DEFAULT_PREFS.privacy, ...(parsed.privacy || {}) },
     };
   } catch {
@@ -76,13 +69,6 @@ export function PreferencesProvider({ children }) {
     setPrefs((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }));
   }, []);
 
-  const updateNotificationPref = useCallback((key, value) => {
-    setPrefs((prev) => ({
-      ...prev,
-      notifications: { ...prev.notifications, [key]: value },
-    }));
-  }, []);
-
   const updatePrivacyPref = useCallback((key, value) => {
     setPrefs((prev) => ({
       ...prev,
@@ -99,11 +85,10 @@ export function PreferencesProvider({ children }) {
       prefs,
       updatePrefs,
       toggleTheme,
-      updateNotificationPref,
       updatePrivacyPref,
       resetPrefs,
     }),
-    [prefs, updatePrefs, toggleTheme, updateNotificationPref, updatePrivacyPref, resetPrefs]
+    [prefs, updatePrefs, toggleTheme, updatePrivacyPref, resetPrefs]
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

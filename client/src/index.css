@@ -120,4 +120,88 @@
   .input {
     @apply w-full rounded border border-reddit-border bg-zinc-50 px-3 py-2 text-sm text-reddit-ink outline-none focus:border-reddit-blue focus:bg-white;
   }
+
+  .markdown {
+    overflow-wrap: anywhere;
+  }
+
+  .markdown > * + *,
+  .markdown li > * + *,
+  .markdown blockquote > * + * {
+    @apply mt-3;
+  }
+
+  .markdown li > ul,
+  .markdown li > ol {
+    @apply mt-1;
+  }
+
+  .markdown :is(h2, h3, h4, h5, h6) {
+    @apply font-bold leading-snug text-hive-ink;
+  }
+
+  .markdown h2 {
+    @apply text-xl;
+  }
+
+  .markdown h3 {
+    @apply text-lg;
+  }
+
+  .markdown h4 {
+    @apply text-base;
+  }
+
+  .markdown a {
+    @apply font-semibold text-hive-honey underline underline-offset-2;
+  }
+
+  .markdown strong {
+    @apply font-bold text-hive-ink;
+  }
+
+  .markdown ul {
+    @apply list-disc pl-5;
+  }
+
+  .markdown ol {
+    @apply list-decimal pl-5;
+  }
+
+  .markdown .task-list-item {
+    @apply list-none;
+  }
+
+  .markdown blockquote {
+    @apply border-l-4 border-hive-borderStrong pl-3 text-hive-muted;
+  }
+
+  .markdown code {
+    @apply rounded bg-hive-recessed px-1 py-0.5 font-mono text-[0.9em] text-hive-ink;
+  }
+
+  .markdown pre {
+    @apply overflow-x-auto rounded-xl bg-hive-recessed p-3;
+  }
+
+  .markdown pre code {
+    @apply bg-transparent p-0;
+  }
+
+  .markdown hr {
+    @apply border-hive-border;
+  }
+
+  .markdown table {
+    @apply block max-w-full overflow-x-auto;
+  }
+
+  .markdown :is(th, td) {
+    @apply border border-hive-border px-3 py-1.5;
+    overflow-wrap: normal;
+  }
+
+  .markdown th {
+    @apply bg-hive-recessed text-left font-bold text-hive-ink;
+  }
 }

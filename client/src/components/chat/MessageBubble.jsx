@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatTimeAgo } from '../../utils/formatters.js';
 
-/**
- * Small menu at the mouse position, closed by Escape, a click elsewhere, scrolling or resizing.
- */
 const MAX_MESSAGE_LENGTH = 2000;
 
 const TICKS = {
@@ -12,7 +9,6 @@ const TICKS = {
   seen: { marks: '✓✓', label: 'Seen', className: 'font-bold text-hive-honey' },
 };
 
-/** ✓ sent, ✓✓ delivered, honey ✓✓ seen. */
 function Ticks({ receipt }) {
   const tick = TICKS[receipt];
   if (!tick) return null;
@@ -47,7 +43,6 @@ function BubbleMenu({ x, y, onInfo, onEdit, onDelete, onClose }) {
     };
   }, [onClose]);
 
-  // Keep the menu on screen near the right and bottom edges.
   const left = Math.min(x, window.innerWidth - 170);
   const top = Math.min(y, window.innerHeight - 136);
   const itemClass =
@@ -97,10 +92,6 @@ function BubbleMenu({ x, y, onInfo, onEdit, onDelete, onClose }) {
   );
 }
 
-/**
- * Inline editor that replaces the bubble. Enter saves, Shift+Enter adds a line, Escape cancels.
- * `onSave(text)` resolves to true when saved; on false the editor stays open.
- */
 function BubbleEditor({ initial, onSave, onCancel }) {
   const [text, setText] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -164,7 +155,6 @@ export default function MessageBubble({ message, own, onRetry, onInfo, onEdit, o
   const [menu, setMenu] = useState(null);
   const [editing, setEditing] = useState(false);
   const status = message.failed ? 'failed' : message.pending ? 'pending' : 'sent';
-  // Only your own, delivered, not-yet-deleted messages have the menu.
   const hasMenu =
     own && status === 'sent' && !message.deleted && Boolean(onInfo && onEdit && onDelete);
 

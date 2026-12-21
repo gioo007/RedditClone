@@ -51,10 +51,6 @@ function toUserView(user) {
   };
 }
 
-/**
- * The conversation as one participant sees it. Requires `participants` to be populated.
- * An ignored request is shown to its requester as still pending.
- */
 export function toConversationView(conversation, viewerId) {
   const viewer = String(viewerId);
   const other = conversation.participants.find((p) => idOf(p) !== viewer);
@@ -73,7 +69,6 @@ export function toConversationView(conversation, viewerId) {
             body: last.body,
             sender: idOf(last.sender),
             createdAt: last.createdAt,
-            // Messages are never empty, so an empty preview means it was deleted.
             deleted: !last.body,
           }
         : null,
@@ -89,10 +84,6 @@ function receiptOf(message) {
   return 'sent';
 }
 
-/**
- * A message as `viewerId` sees it. The sender's own messages carry `receipt`
- * ("sent" | "delivered" | "seen") for the ticks; the other person never sees it.
- */
 export function toMessageView(message, viewerId = null) {
   const view = {
     _id: idOf(message),
@@ -108,9 +99,6 @@ export function toMessageView(message, viewerId = null) {
   return view;
 }
 
-/**
- * Tell a sender their messages' ticks changed (`chat:receipts`).
- */
 function emitReceipts(senderId, conversationId, messageIds, receipt) {
   if (messageIds.length === 0) return;
   emitToUser(String(senderId), 'chat:receipts', {
@@ -119,10 +107,6 @@ function emitReceipts(senderId, conversationId, messageIds, receipt) {
   });
 }
 
-/**
- * Load a conversation the user takes part in, with participants populated.
- * Missing and not-a-participant both answer 404 so conversation ids cannot be probed.
- */
 export async function loadConversationFor(userId, conversationId) {
   if (!mongoose.isValidObjectId(conversationId)) throw conversationNotFound();
   const conversation = await Conversation.findOne({
@@ -133,9 +117,6 @@ export async function loadConversationFor(userId, conversationId) {
   return conversation;
 }
 
-/**
- * The recipient's app is connected, so the push reaches it now: count it as delivered.
- */
 async function markDeliveredIfOnline(message, recipientId) {
   if (!(await isUserOnline(recipientId))) return;
   const at = new Date();
@@ -143,10 +124,6 @@ async function markDeliveredIfOnline(message, recipientId) {
   message.deliveredAt = at;
 }
 
-/**
- * Everything the other person sent in this conversation counts as seen by `userId`
- * (and delivered, if it wasn't already).
- */
 async function markMessagesSeen(conversationId, userId) {
   const unseen = await Message.find({
     conversation: conversationId,
@@ -184,9 +161,6 @@ async function emitConversationToParticipants(conversationId, userIds) {
   }
 }
 
-/**
- * Badge numbers: unread messages in accepted chats, and pending requests sent to the user.
- */
 export async function getUnreadSummary(userId) {
   const userObjectId = new mongoose.Types.ObjectId(String(userId));
   const [accepted, requests] = await Promise.all([
@@ -207,11 +181,6 @@ export async function emitUnread(userId) {
   emitToUser(String(userId), 'chat:unread', await getUnreadSummary(userId));
 }
 
-/**
- * Start a chat with another user. The first message becomes a pending chat request.
- * Idempotent: repeating the request returns the same conversation (and message, for the
- * same clientId); a simultaneous start between the same pair yields one conversation.
- */
 export async function startConversation({ userId, username, body, clientId }) {
   const recipient = await User.findOne({ username: String(username).toLowerCase() }).select(
     USER_FIELDS
@@ -236,8 +205,6 @@ export async function startConversation({ userId, username, body, clientId }) {
         created: false,
       };
     }
-    // The caller once ignored this person's request and now wants to chat: their message
-    // reopens the conversation as a new request in the other direction.
     if (
       existing &&
       existing.status === 'ignored' &&
@@ -317,9 +284,6 @@ export async function startConversation({ userId, username, body, clientId }) {
   };
 }
 
-/**
- * Send a message in an accepted conversation. Idempotent per (sender, clientId).
- */
 export async function sendMessage({ userId, conversationId, body, clientId }) {
   const conversation = await loadConversationFor(userId, conversationId);
 
@@ -382,10 +346,6 @@ async function loadOwnMessage(userId, conversationId, messageId) {
   return { conversation, message, own: idOf(message.sender) === String(userId) };
 }
 
-/**
- * Change the text of your own message. Both people get the new text, marked "edited".
- * Saving the same text changes and announces nothing.
- */
 export async function editMessage({ userId, conversationId, messageId, body }) {
   const { conversation, message, own } = await loadOwnMessage(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('You can only edit your own messages');
@@ -399,7 +359,6 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
   if (result.modifiedCount !== 1) throw ApiError.badRequest('A deleted message cannot be edited');
   const edited = await Message.findById(message._id);
 
-  // If it is the newest message, the chat-list preview shows the new text.
   const previewChanged = await Conversation.updateOne(
     {
       _id: conversation._id,
@@ -422,10 +381,6 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
   return { message: toMessageView(edited, userId) };
 }
 
-/**
- * Delete a message for everyone. Only its sender may do it; the text is erased, and both
- * people see "This message was deleted". Repeating it changes and announces nothing.
- */
 export async function deleteMessage({ userId, conversationId, messageId }) {
   const { conversation, message, own } = await loadOwnMessage(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('You can only delete your own messages');
@@ -437,7 +392,6 @@ export async function deleteMessage({ userId, conversationId, messageId }) {
   const deleted = await Message.findById(message._id);
   if (result.modifiedCount !== 1) return { message: toMessageView(deleted, userId) };
 
-  // If it was the newest message, blank the chat-list preview too.
   const previewChanged = await Conversation.updateOne(
     {
       _id: conversation._id,
@@ -464,7 +418,6 @@ function folderFilter(userId, folder) {
   if (folder === 'requests') {
     return { participants: userId, status: 'pending', requestedBy: { $ne: userId } };
   }
-  // Chats: accepted ones, plus requests I sent (an ignored request still looks pending to me).
   return {
     participants: userId,
     $or: [{ status: 'accepted' }, { status: { $in: ['pending', 'ignored'] }, requestedBy: userId }],
@@ -503,10 +456,6 @@ export async function getConversation({ userId, conversationId }) {
   return toConversationView(await loadConversationFor(userId, conversationId), userId);
 }
 
-/**
- * The user's conversation with someone, by username. 404 when there is none, or when it is
- * a request the user ignored (ignored requests are hidden from their recipient).
- */
 export async function findConversationWith({ userId, username }) {
   const other = await User.findOne({ username: String(username).toLowerCase() }).select('_id');
   if (!other) throw conversationNotFound();
@@ -527,7 +476,6 @@ export async function listMessages({ userId, conversationId, cursor, limit }) {
     sort: 'new',
     query: { cursor, limit },
   });
-  // The other person's messages have now reached this user's app.
   const undelivered = items.filter((m) => idOf(m.sender) !== String(userId) && !m.deliveredAt);
   if (undelivered.length > 0) {
     const ids = undelivered.map((m) => m._id);
@@ -540,10 +488,6 @@ export async function listMessages({ userId, conversationId, cursor, limit }) {
   return { items: items.map((m) => toMessageView(m, userId)), pagination };
 }
 
-/**
- * Sent / delivered / seen / edited times of one of your own messages. Only its sender
- * may ask; message lists never include these times.
- */
 export async function getMessageInfo({ userId, conversationId, messageId }) {
   const { message, own } = await loadOwnMessage(userId, conversationId, messageId);
   if (!own) throw ApiError.forbidden('Only the sender can see message info');
@@ -558,9 +502,6 @@ export async function getMessageInfo({ userId, conversationId, messageId }) {
   };
 }
 
-/**
- * Accept or ignore a pending request. Only the recipient may answer, and only once.
- */
 async function answerRequest({ userId, conversationId, nextStatus }) {
   const conversation = await loadConversationFor(userId, conversationId);
   if (idOf(conversation.requestedBy) === String(userId)) {
@@ -579,7 +520,6 @@ async function answerRequest({ userId, conversationId, nextStatus }) {
     );
   }
 
-  // The requester is never told about an ignore.
   const notify = nextStatus === 'accepted' ? conversation.participants.map(idOf) : [String(userId)];
   await emitConversationToParticipants(conversation._id, notify);
   await emitUnread(userId);

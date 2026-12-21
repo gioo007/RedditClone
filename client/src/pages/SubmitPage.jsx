@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import HexAvatar from '../components/HexAvatar.jsx';
 import { FileTextIcon, ImageIcon, LinkIcon } from '../components/Icons.jsx';
+import { MarkdownHint } from '../components/Markdown.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 
 export default function SubmitPage() {
@@ -229,6 +230,7 @@ export default function SubmitPage() {
             placeholder="Add context, takeaways, or a question to kick off the conversation…"
             className="mt-1.5 w-full rounded-xl border border-hive-border bg-hive-elevated p-3.5 text-sm leading-relaxed text-hive-ink placeholder:text-hive-muted focus:border-hive-honey focus:outline-none"
           />
+          <MarkdownHint />
         </div>
 
         {error && (

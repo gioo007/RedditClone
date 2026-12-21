@@ -20,7 +20,6 @@ import RequestBanner from './RequestBanner.jsx';
 
 const PAGE_SIZE = 30;
 const NEAR_BOTTOM_PX = 120;
-// Hide "is typing" if no update arrives (the sender repeats it every 2.5 s while typing).
 const TYPING_TIMEOUT_MS = 6000;
 
 function sendErrorText(err) {
@@ -51,7 +50,6 @@ export default function ConversationView({ conversationId }) {
     () => createTypingNotifier({ send: (typing) => sendTyping(conversationId, typing) }),
     [conversationId, sendTyping]
   );
-  // Leaving the chat counts as "stopped typing".
   useEffect(() => () => typingNotifier.stop(), [typingNotifier]);
 
   const showOtherTyping = useCallback((typing) => {
@@ -60,14 +58,12 @@ export default function ConversationView({ conversationId }) {
     if (typing) typingTimerRef.current = setTimeout(() => setOtherTyping(false), TYPING_TIMEOUT_MS);
   }, []);
   useEffect(() => () => clearTimeout(typingTimerRef.current), []);
-  // A reconnect may have missed the "stopped" signal.
   useEffect(() => showOtherTyping(false), [connectionEpoch, conversationId, showOtherTyping]);
 
   const scrollRef = useRef(null);
   const nearBottomRef = useRef(true);
   const restoreScrollRef = useRef(null);
   const loadedIdRef = useRef(null);
-  // Latest values for the reconnect refetch, without making it re-run on every message.
   const messagesRef = useRef(messages);
   const olderCursorRef = useRef(olderCursor);
   messagesRef.current = messages;
@@ -78,11 +74,10 @@ export default function ConversationView({ conversationId }) {
       const res = await api.chat.markRead(conversationId);
       if (res?.data) setConversation(res.data);
     } catch {
-      // Read state is best-effort.
+      return;
     }
   }, [conversationId]);
 
-  // Load the conversation and its newest messages; on reconnect, merge in anything missed.
   useEffect(() => {
     let active = true;
     const firstLoad = loadedIdRef.current !== conversationId;
@@ -109,8 +104,6 @@ export default function ConversationView({ conversationId }) {
           setMessages(mergeMessages([], page));
           setOlderCursor(nextCursor);
         } else {
-          // After a reconnect: merge, or start over from this page if it can't reach
-          // what is shown (more was missed than one page holds).
           const result = mergeLatestPage(messagesRef.current, page, {
             nextCursor,
             olderCursor: olderCursorRef.current,
@@ -150,7 +143,6 @@ export default function ConversationView({ conversationId }) {
     setMessages((prev) => mergeMessages(prev, [payload.message]));
   });
 
-  // Live ticks on my messages: delivered / seen.
   useChatEvent('chat:receipts', (payload) => {
     if (payload?.conversationId !== conversationId) return;
     setMessages((prev) => applyReceipts(prev, payload.receipts));
@@ -165,7 +157,6 @@ export default function ConversationView({ conversationId }) {
     if (payload?.conversation?._id === conversationId) setConversation(payload.conversation);
   });
 
-  // Keep the view pinned to the bottom for new messages, and steady when older ones load.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { socialService } from '../api/socialService.js';
 import EditPostModal from '../components/EditPostModal.jsx';
 import HexAvatar from '../components/HexAvatar.jsx';
+import Markdown, { MarkdownHint } from '../components/Markdown.jsx';
 import {
   AlertCircleIcon,
   BookmarkIcon,
@@ -48,13 +49,13 @@ function CommentNode({
   const isDeletedOrRemoved = Boolean(comment.isDeleted || comment.isRemoved);
   const isOwner = Boolean(
     !isDeletedOrRemoved &&
-      activeUser &&
-      ((activeUser._id &&
-        comment.author?._id &&
-        String(activeUser._id) === String(comment.author._id)) ||
-        (activeUser.username &&
-          comment.author?.username &&
-          activeUser.username.toLowerCase() === comment.author.username.toLowerCase()))
+    activeUser &&
+    ((activeUser._id &&
+      comment.author?._id &&
+      String(activeUser._id) === String(comment.author._id)) ||
+      (activeUser.username &&
+        comment.author?.username &&
+        activeUser.username.toLowerCase() === comment.author.username.toLowerCase()))
   );
   const canReply =
     isAuthenticated && !isDeletedOrRemoved && (comment.depth ?? 0) < MAX_COMMENT_DEPTH;
@@ -108,7 +109,7 @@ function CommentNode({
         : 'mt-4';
 
   return (
-    <div className={indentClass}>
+    <div id={`comment-${comment._id}`} className={`rounded-lg ${indentClass}`}>
       <div className="flex items-start gap-2.5">
         {isDeletedOrRemoved ? (
           <div className="mt-0.5 shrink-0 opacity-60">
@@ -206,9 +207,10 @@ function CommentNode({
                   )}
                 </div>
               ) : (
-                <p className="mt-1.5 max-w-[68ch] whitespace-pre-wrap text-sm leading-relaxed text-hive-ink">
-                  {comment.content}
-                </p>
+                <Markdown
+                  text={comment.content}
+                  className="mt-1.5 max-w-[68ch] text-sm leading-relaxed text-hive-ink"
+                />
               )}
 
               {!isDeletedOrRemoved && !editing && (
@@ -356,6 +358,7 @@ export default function PostDetailPage() {
   const [post, setPost] = useState(null);
   const [communityDetail, setCommunityDetail] = useState(null);
   const [comments, setComments] = useState([]);
+  const [commentsLoadedFor, setCommentsLoadedFor] = useState(null);
   const [commentSort, setCommentSort] = useState('top');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -378,6 +381,7 @@ export default function PostDetailPage() {
         );
         if (!signal?.aborted) {
           setComments(commentsRes?.data || []);
+          setCommentsLoadedFor(postId);
         }
       } catch (commErr) {
         if (commErr?.name !== 'AbortError' && !signal?.aborted) {
@@ -412,6 +416,27 @@ export default function PostDetailPage() {
     loadComments(controller.signal);
     return () => controller.abort();
   }, [loadComments]);
+
+  const { hash, key: locationKey } = useLocation();
+  const jumpedRef = useRef(null);
+  const refetchedRef = useRef(null);
+  useEffect(() => {
+    if (!hash.startsWith('#comment-') || jumpedRef.current === locationKey) return;
+    if (post?._id !== postId || commentsLoadedFor !== postId) return;
+
+    const element = document.getElementById(hash.slice(1));
+    if (element) {
+      jumpedRef.current = locationKey;
+      element.scrollIntoView({ block: 'center' });
+      element.animate(
+        [{ backgroundColor: 'rgba(245, 158, 11, 0.25)' }, { backgroundColor: 'transparent' }],
+        { duration: 2500 }
+      );
+    } else if (refetchedRef.current !== locationKey) {
+      refetchedRef.current = locationKey;
+      loadComments();
+    }
+  }, [hash, locationKey, post?._id, postId, comments, commentsLoadedFor, loadComments]);
 
   // Fetch CommunityDetail to accurately determine moderator permissions
   useEffect(() => {
@@ -764,9 +789,10 @@ export default function PostDetailPage() {
         )}
 
         {isActivePost && post.content && (
-          <div className="mt-4 max-w-[70ch] whitespace-pre-wrap text-[15px] leading-relaxed text-hive-secondary">
-            {post.content}
-          </div>
+          <Markdown
+            text={post.content}
+            className="mt-4 max-w-[70ch] text-[15px] leading-relaxed text-hive-secondary"
+          />
         )}
 
         {isActivePost && post.aiSummary?.text && (
@@ -907,6 +933,7 @@ export default function PostDetailPage() {
                 placeholder="Share your thoughts, feedback, or follow-up questions…"
                 className="w-full rounded-xl border border-hive-border bg-hive-elevated p-3.5 text-sm text-hive-ink placeholder:text-hive-muted transition focus:border-hive-honey focus:outline-none"
               />
+              <MarkdownHint />
               <div className="flex justify-end">
                 <button
                   type="submit"

@@ -24,13 +24,11 @@ const conversationSchema = new mongoose.Schema(
         message: 'A conversation must have exactly two participants',
       },
     },
-    // "<smallerId>:<largerId>": one conversation per pair of users, enforced by a unique index.
     pairKey: { type: String, required: true },
     requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     status: { type: String, enum: CONVERSATION_STATUSES, default: 'pending' },
     lastMessage: { type: lastMessageSchema, default: () => ({}) },
     lastMessageAt: { type: Date, default: Date.now },
-    // Unread message count per participant, keyed by user id.
     unreadCounts: { type: Map, of: Number, default: {} },
   },
   { timestamps: true, versionKey: false }

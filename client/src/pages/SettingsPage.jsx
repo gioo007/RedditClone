@@ -54,9 +54,15 @@ export default function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { logout } = useAuth();
-  const { activeUser, isAuthenticated, updateCurrentProfile, pushToast } = useHive();
-  const { prefs, updatePrefs, updateNotificationPref, updatePrivacyPref, resetPrefs } =
-    usePreferences();
+  const { activeUser, isAuthenticated, updateCurrentProfile, updateNotificationPref, pushToast } =
+    useHive();
+  const { prefs, updatePrefs, updatePrivacyPref, resetPrefs } = usePreferences();
+  const notificationPrefs = {
+    replies: true,
+    upvotes: true,
+    mentions: true,
+    ...activeUser?.notificationPrefs,
+  };
 
   const initialTab = SETTINGS_TABS.some((t) => t.id === searchParams.get('tab'))
     ? searchParams.get('tab')
@@ -514,36 +520,39 @@ export default function SettingsPage() {
                 <p className="mt-0.5 text-xs text-hive-muted">
                   Choose which hive interactions show up in your notifications tray.
                 </p>
-                <div className="mt-3 divide-y divide-hive-border">
-                  <ToggleRow
-                    id="notif-replies"
-                    title="Comment Replies"
-                    description="Notify me when someone replies to my posts or comments."
-                    checked={prefs.notifications.replies}
-                    onChange={(v) => updateNotificationPref('replies', v)}
-                  />
-                  <ToggleRow
-                    id="notif-upvotes"
-                    title="Nectar Milestones"
-                    description="Celebrate when your posts reach upvote milestones."
-                    checked={prefs.notifications.upvotes}
-                    onChange={(v) => updateNotificationPref('upvotes', v)}
-                  />
-                  <ToggleRow
-                    id="notif-mentions"
-                    title="Username Mentions"
-                    description="Alert me whenever someone tags u/username in a thread."
-                    checked={prefs.notifications.mentions}
-                    onChange={(v) => updateNotificationPref('mentions', v)}
-                  />
-                  <ToggleRow
-                    id="notif-digest"
-                    title="Weekly Hive Digest"
-                    description="Send a curated weekly summary of top threads from your joined hives."
-                    checked={prefs.notifications.hiveDigest}
-                    onChange={(v) => updateNotificationPref('hiveDigest', v)}
-                  />
-                </div>
+                {!isAuthenticated && (
+                  <p className="mt-3 text-sm text-hive-secondary">
+                    <Link to="/login" className="font-bold text-hive-honey hover:underline">
+                      Sign in
+                    </Link>{' '}
+                    to choose your notifications.
+                  </p>
+                )}
+                {isAuthenticated && (
+                  <div className="mt-3 divide-y divide-hive-border">
+                    <ToggleRow
+                      id="notif-replies"
+                      title="Comment Replies"
+                      description="Notify me when someone replies to my posts or comments."
+                      checked={notificationPrefs.replies}
+                      onChange={(v) => updateNotificationPref('replies', v)}
+                    />
+                    <ToggleRow
+                      id="notif-upvotes"
+                      title="Nectar Milestones"
+                      description="Celebrate when your posts reach upvote milestones."
+                      checked={notificationPrefs.upvotes}
+                      onChange={(v) => updateNotificationPref('upvotes', v)}
+                    />
+                    <ToggleRow
+                      id="notif-mentions"
+                      title="Username Mentions"
+                      description="Alert me whenever someone tags u/username in a thread."
+                      checked={notificationPrefs.mentions}
+                      onChange={(v) => updateNotificationPref('mentions', v)}
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6">

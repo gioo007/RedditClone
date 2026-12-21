@@ -3,11 +3,6 @@ import { useState } from 'react';
 const MAX_MESSAGE_LENGTH = 2000;
 const COUNTER_FROM = 1800;
 
-/**
- * Text box for one message. Enter sends, Shift+Enter adds a new line.
- * `onSend(text)` may return a promise; the box clears as soon as the message is handed off.
- * If that promise resolves to `false` (not sent), the text comes back so it isn't lost.
- */
 export default function MessageComposer({ onSend, onTyping, disabled = false, placeholder, hint }) {
   const [text, setText] = useState('');
   const trimmed = text.trim();

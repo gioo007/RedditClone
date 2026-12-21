@@ -37,6 +37,11 @@ tags:
       One-to-one real-time chat with chat requests (bonus). REST handles every action;
       Socket.IO (path `/socket.io`, auth `{ token }`) only pushes `chat:message`,
       `chat:conversation` and `chat:unread` events to the user's room.
+  - name: Notifications
+    description: |
+      Replies, `u/username` mentions and upvote milestones (bonus). Socket.IO pushes
+      `notification:new` `{ notification, unreadCount }`, `notification:read`
+      `{ id | null, unreadCount }` and `notification:refresh` to the user's room.
 
 components:
   securitySchemes:
@@ -191,6 +196,16 @@ components:
                 comment:
                   type: integer
                   example: 89
+            notificationPrefs:
+              type: object
+              description: Included only for the user themself (`/auth/*` and `/users/me`)
+              properties:
+                replies:
+                  type: boolean
+                upvotes:
+                  type: boolean
+                mentions:
+                  type: boolean
             createdAt:
               type: string
               format: date-time
@@ -520,6 +535,15 @@ components:
           enum: [1, -1, 0]
           example: 1
 
+    SaveResult:
+      type: object
+      required: [postId, saved]
+      properties:
+        postId:
+          $ref: '#/components/schemas/ObjectId'
+        saved:
+          type: boolean
+
     AiSummaryResult:
       type: object
       required: [postId, summary, generatedAt, cached]
@@ -539,6 +563,47 @@ components:
           type: boolean
           description: True if returned from cached `post.aiSummary` without an external API call
           example: false
+
+    Notification:
+      type: object
+      required: [_id, type, target, actor, post, commentId, milestone, read, createdAt]
+      properties:
+        _id:
+          $ref: '#/components/schemas/ObjectId'
+        type:
+          type: string
+          enum: [reply, mention, milestone]
+        target:
+          type: string
+          enum: [post, comment]
+          description: What was replied to, where the mention is, or what reached the milestone
+        actor:
+          nullable: true
+          description: Who caused it; null for milestones
+          allOf:
+            - $ref: '#/components/schemas/UserSummary'
+        post:
+          type: object
+          required: [_id, title, communityName]
+          properties:
+            _id:
+              $ref: '#/components/schemas/ObjectId'
+            title:
+              type: string
+            communityName:
+              type: string
+        commentId:
+          type: string
+          nullable: true
+        milestone:
+          type: integer
+          nullable: true
+          example: 50
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
 
     ChatMessage:
       type: object
@@ -909,6 +974,15 @@ paths:
                   type: string
                 bannerUrl:
                   type: string
+                notificationPrefs:
+                  type: object
+                  properties:
+                    replies:
+                      type: boolean
+                    upvotes:
+                      type: boolean
+                    mentions:
+                      type: boolean
       responses:
         '200':
           description: Updated user profile
@@ -925,6 +999,65 @@ paths:
                     $ref: '#/components/schemas/UserProfile'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/me/saved:
+    get:
+      tags: [Users]
+      summary: List the authenticated user's saved posts, most recently saved first
+      description: Private to the user. Posts deleted or removed since saving are left out.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Paginated list of saved posts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, pagination]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Post'
+                  pagination:
+                    $ref: '#/components/schemas/CursorPagination'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/me/saved/ids:
+    get:
+      tags: [Users]
+      summary: List the IDs of all posts the authenticated user has saved
+      description: Lets the client mark posts as saved anywhere they appear.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Saved post IDs, most recently saved first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ObjectId'
         '401':
           $ref: '#/components/responses/Unauthorized'
 
@@ -1612,6 +1745,60 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /posts/{id}/save:
+    put:
+      tags: [Posts]
+      summary: Save a post (saving it again changes nothing)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ObjectIdPathParam'
+      responses:
+        '200':
+          description: Post is saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/SaveResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Posts]
+      summary: Unsave a post (succeeds even if it was not saved)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ObjectIdPathParam'
+      responses:
+        '200':
+          description: Post is not saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/SaveResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /posts/{id}/summary:
     post:
       tags: [Posts]
@@ -1921,6 +2108,100 @@ paths:
                     $ref: '#/components/schemas/CursorPagination'
         '400':
           $ref: '#/components/responses/BadRequest'
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List the authenticated user's notifications, newest first
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Paginated notifications and the total unread count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, unreadCount, pagination]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  unreadCount:
+                    type: integer
+                  pagination:
+                    $ref: '#/components/schemas/CursorPagination'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Mark every notification as read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Everything is read
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [unreadCount]
+                    properties:
+                      unreadCount:
+                        type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /notifications/{id}/read:
+    post:
+      tags: [Notifications]
+      summary: Mark one notification as read
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ObjectIdPathParam'
+      responses:
+        '200':
+          description: The notification is read
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [unreadCount]
+                    properties:
+                      unreadCount:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /chat/conversations:
     get:

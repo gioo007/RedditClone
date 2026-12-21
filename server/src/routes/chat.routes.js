@@ -38,7 +38,6 @@ router.get('/unread', getUnread);
 
 router.get('/conversations', validate({ query: listConversationsQuerySchema }), getConversations);
 
-// Validation runs before the rate limiters, so a malformed request costs no token.
 router.post(
   '/conversations',
   validate({ body: startChatBodySchema }),
@@ -46,7 +45,6 @@ router.post(
   startChat
 );
 
-// Declared before '/conversations/:id' so "with" is not read as an id.
 router.get(
   '/conversations/with/:username',
   validate({ params: usernameParamSchema }),
