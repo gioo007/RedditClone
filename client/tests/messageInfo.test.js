@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { groupInfoRows, messageInfoRows } from '../src/utils/messageInfo.js';
+import { groupInfoSections, messageInfoRows } from '../src/utils/messageInfo.js';
 
 const format = (value) => `at ${value}`;
 
@@ -37,26 +37,40 @@ describe('messageInfoRows', () => {
   });
 });
 
-describe('groupInfoRows', () => {
-  it('has one row per person between Sent and Edited', () => {
-    const rows = groupInfoRows(
-      {
-        sentAt: 'T1',
-        editedAt: 'T4',
-        recipients: [
-          { user: { username: 'bob' }, deliveredAt: 'T2', readAt: 'T3' },
-          { user: { username: 'cara' }, deliveredAt: 'T2', readAt: null },
-          { user: { username: 'dave' }, deliveredAt: null, readAt: null },
-        ],
-      },
+describe('groupInfoSections', () => {
+  const person = (username, deliveredAt, readAt) => ({ user: { username }, deliveredAt, readAt });
+  const summary = (sections) =>
+    sections.map((s) => [s.label, s.people.map((p) => [p.user.username, p.lines])]);
+
+  it('groups people by how far the message got, with one line per time', () => {
+    const sections = groupInfoSections(
+      [person('dave', null, null), person('cara', 'T2', null), person('bob', 'T2', 'T3')],
       format
     );
-    assert.deepEqual(rows, [
-      { label: 'Sent', value: 'at T1', done: true },
-      { label: 'u/bob', value: 'Seen at T3', done: true },
-      { label: 'u/cara', value: 'Delivered at T2', done: false },
-      { label: 'u/dave', value: 'Not delivered yet', done: false },
-      { label: 'Edited', value: 'at T4', done: true },
+    assert.deepEqual(summary(sections), [
+      [
+        'Seen',
+        [
+          [
+            'bob',
+            [
+              { label: 'Seen', value: 'at T3' },
+              { label: 'Delivered', value: 'at T2' },
+            ],
+          ],
+        ],
+      ],
+      ['Delivered', [['cara', [{ label: 'Delivered', value: 'at T2' }]]]],
+      ['Not delivered yet', [['dave', []]]],
     ]);
+  });
+
+  it('leaves out empty sections', () => {
+    const sections = groupInfoSections([person('cara', 'T2', null)], format);
+    assert.deepEqual(
+      sections.map((s) => s.label),
+      ['Delivered']
+    );
+    assert.deepEqual(groupInfoSections([], format), []);
   });
 });

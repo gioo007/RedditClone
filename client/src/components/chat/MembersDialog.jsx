@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/index.js';
-import { groupErrorText, parseUsernames } from '../../utils/groupChat.js';
+import { groupErrorText } from '../../utils/groupChat.js';
 import HexAvatar from '../HexAvatar.jsx';
 import ChatDialog from './ChatDialog.jsx';
+import PeoplePicker from './PeoplePicker.jsx';
 
 const FIELD_CLASS =
   'min-w-0 flex-1 rounded-xl border border-hive-border bg-hive-elevated px-3 py-1.5 text-sm font-normal text-hive-ink focus:border-hive-honey focus:outline-none';
@@ -57,11 +58,10 @@ function InlineForm({ label, value, onChange, onSubmit, disabled, button, ...inp
 
 export default function MembersDialog({ conversation, meId, onChanged, onLeave, onClose }) {
   const [name, setName] = useState(conversation.name);
-  const [people, setPeople] = useState('');
+  const [people, setPeople] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const isOwner = conversation.owner?._id === meId;
-  const usernames = parseUsernames(people);
   const members = conversation.members || [];
   const invited = conversation.invited || [];
 
@@ -85,8 +85,11 @@ export default function MembersDialog({ conversation, meId, onChanged, onLeave, 
       onChanged(res.data);
     });
 
-  async function invite() {
-    if (await change(() => api.chat.invite(conversation._id, usernames))) setPeople('');
+  async function invite(event) {
+    event.preventDefault();
+    if (busy || people.length === 0) return;
+    const usernames = people.map((person) => person.username);
+    if (await change(() => api.chat.invite(conversation._id, usernames))) setPeople([]);
   }
 
   function remove(person) {
@@ -115,17 +118,22 @@ export default function MembersDialog({ conversation, meId, onChanged, onLeave, 
             disabled={busy || !name.trim() || name.trim() === conversation.name}
             button="Rename"
           />
-          <InlineForm
-            label="Invite people"
-            value={people}
-            placeholder="Usernames, separated by commas"
-            autoCapitalize="none"
-            autoComplete="off"
-            onChange={setPeople}
-            onSubmit={invite}
-            disabled={busy || usernames.length === 0}
-            button="Invite"
-          />
+          <form onSubmit={invite} className="mt-3">
+            <PeoplePicker
+              label="Invite people"
+              selected={people}
+              onChange={setPeople}
+              hiddenIds={[...members, ...invited].map((person) => person._id)}
+              disabled={busy}
+            />
+            {people.length > 0 && (
+              <div className="mt-2 flex justify-end">
+                <button type="submit" disabled={busy} className={BUTTON_CLASS}>
+                  Invite
+                </button>
+              </div>
+            )}
+          </form>
         </>
       )}
 
