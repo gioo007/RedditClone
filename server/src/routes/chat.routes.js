@@ -12,20 +12,33 @@ import {
   postMessage,
   patchMessage,
   postRead,
+  patchGroup,
+  postGroup,
+  postInvites,
+  postLeave,
+  removeMember,
   removeMessage,
   startChat,
 } from '../controllers/chat.controller.js';
 import { requireAuth } from '../schemas/middleware/auth.js';
-import { chatMessageRateLimiter, chatStartRateLimiter } from '../schemas/middleware/rateLimit.js';
+import {
+  chatInviteRateLimiter,
+  chatMessageRateLimiter,
+  chatStartRateLimiter,
+} from '../schemas/middleware/rateLimit.js';
 import {
   cursorPaginationQuerySchema,
   idParamSchema,
   validate,
 } from '../schemas/middleware/validate.js';
 import {
+  createGroupBodySchema,
   editMessageBodySchema,
+  groupMemberParamsSchema,
+  inviteToGroupBodySchema,
   listConversationsQuerySchema,
   messageParamsSchema,
+  renameGroupBodySchema,
   sendMessageBodySchema,
   startChatBodySchema,
   usernameParamSchema,
@@ -95,5 +108,28 @@ router.delete(
 router.post('/conversations/:id/accept', validate({ params: idParamSchema }), postAccept);
 router.post('/conversations/:id/ignore', validate({ params: idParamSchema }), postIgnore);
 router.post('/conversations/:id/read', validate({ params: idParamSchema }), postRead);
+
+router.post('/groups', validate({ body: createGroupBodySchema }), chatStartRateLimiter, postGroup);
+
+router.patch(
+  '/groups/:id',
+  validate({ params: idParamSchema, body: renameGroupBodySchema }),
+  patchGroup
+);
+
+router.post(
+  '/groups/:id/invites',
+  validate({ params: idParamSchema, body: inviteToGroupBodySchema }),
+  chatInviteRateLimiter,
+  postInvites
+);
+
+router.delete(
+  '/groups/:id/members/:userId',
+  validate({ params: groupMemberParamsSchema }),
+  removeMember
+);
+
+router.post('/groups/:id/leave', validate({ params: idParamSchema }), postLeave);
 
 export default router;

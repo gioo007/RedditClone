@@ -1,12 +1,18 @@
+import { isGroup } from '../../utils/groupChat.js';
+
 export default function RequestBanner({ conversation, busy, onAccept, onIgnore }) {
-  const name = conversation.otherUser?.username || 'someone';
+  const group = isGroup(conversation);
+  const name = (group ? conversation.owner : conversation.otherUser)?.username || 'someone';
 
   if (conversation.status === 'pending' && !conversation.isRequester) {
     return (
       <div className="border-b border-hive-border bg-hive-nectarSoft/60 px-4 py-3">
-        <p className="text-sm font-bold text-hive-ink">u/{name} wants to chat</p>
+        <p className="text-sm font-bold text-hive-ink">
+          {group ? `u/${name} invited you to ${conversation.name}` : `u/${name} wants to chat`}
+        </p>
         <p className="mt-0.5 text-xs text-hive-secondary">
-          Accept to reply. If you ignore it, u/{name} won&apos;t be told.
+          {group ? 'Accept to read and reply.' : 'Accept to reply.'} If you ignore it, u/{name}{' '}
+          won&apos;t be told.
         </p>
         <div className="mt-2.5 flex gap-2">
           <button

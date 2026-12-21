@@ -190,3 +190,44 @@ describe('mergeMessages keeps the newest ticks', () => {
     assert.equal(merged.receipt, 'seen');
   });
 });
+
+describe('mergeLatestPage after accepting an invite', () => {
+  it('keeps the way to older messages when a live message arrived before the first page', () => {
+    const live = msg('m2', 'c2', '2026-01-01T00:00:02Z');
+    const page = [live, msg('m1', 'c1', '2026-01-01T00:00:01Z')];
+    const result = mergeLatestPage([live], page, {
+      nextCursor: 'older',
+      olderCursor: null,
+      firstPage: true,
+    });
+    assert.equal(result.olderCursor, 'older');
+    assert.deepEqual(
+      result.messages.map((m) => m._id),
+      ['m1', 'm2']
+    );
+  });
+});
+
+describe('group seen counts', () => {
+  const at = '2026-01-01T00:00:01Z';
+  const seen = (seenCount, receipt = 'sent') =>
+    msg('m1', 'c1', at, { receipt, seenCount, recipientCount: 3 });
+
+  it('a counts-only change updates the message', () => {
+    const receipts = [{ messageId: 'm1', receipt: 'sent', seenCount: 2, recipientCount: 3 }];
+    const [updated] = applyReceipts([seen(1)], receipts);
+    assert.deepEqual([updated.receipt, updated.seenCount], ['sent', 2]);
+  });
+
+  it('a late, older update never lowers the count', () => {
+    const shown = [seen(2)];
+    const late = [{ messageId: 'm1', receipt: 'sent', seenCount: 1, recipientCount: 3 }];
+    assert.equal(applyReceipts(shown, late), shown);
+    assert.equal(mergeMessages(shown, [seen(1)])[0].seenCount, 2);
+  });
+
+  it('a change in who counts replaces the numbers', () => {
+    const merged = mergeMessages([seen(2)], [{ ...seen(1), recipientCount: 2 }]);
+    assert.deepEqual([merged[0].seenCount, merged[0].recipientCount], [1, 2]);
+  });
+});

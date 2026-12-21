@@ -1,3 +1,4 @@
+import { MAX_GROUP_NAME_LENGTH, MAX_GROUP_SIZE } from '../models/Conversation.js';
 import { MAX_CHAT_IMAGE_BYTES } from '../utils/chatImage.js';
 import { cursorPaginationQuerySchema, objectIdSchema, z } from './middleware/validate.js';
 
@@ -21,10 +22,42 @@ const clientId = z
   .min(8, 'clientId must be at least 8 characters')
   .max(64, 'clientId cannot exceed 64 characters');
 
+const username = z.string().trim().min(1, 'Username is required').max(30);
+
 export const startChatBodySchema = z.object({
-  username: z.string().trim().min(1, 'Username is required').max(30),
+  username,
   body: messageBody,
   clientId,
+});
+
+const groupName = z
+  .string()
+  .trim()
+  .min(1, 'Group name is required')
+  .max(MAX_GROUP_NAME_LENGTH, `Group name cannot exceed ${MAX_GROUP_NAME_LENGTH} characters`);
+
+const groupUsernames = z
+  .array(username)
+  .min(1, 'Add at least one username')
+  .max(MAX_GROUP_SIZE - 1, `You can add at most ${MAX_GROUP_SIZE - 1} people`);
+
+export const createGroupBodySchema = z.object({
+  name: groupName,
+  usernames: groupUsernames,
+  clientId,
+});
+
+export const renameGroupBodySchema = z.object({
+  name: groupName,
+});
+
+export const inviteToGroupBodySchema = z.object({
+  usernames: groupUsernames,
+});
+
+export const groupMemberParamsSchema = z.object({
+  id: objectIdSchema,
+  userId: objectIdSchema,
 });
 
 const imageSide = z.number().int().min(1).max(MAX_IMAGE_SIDE);

@@ -9,10 +9,26 @@ function laterReceipt(a, b) {
   return (RECEIPT_RANK[b] || 0) > (RECEIPT_RANK[a] || 0) ? b : a;
 }
 
+function latestReceipt(shown, incoming) {
+  const receipt = laterReceipt(shown.receipt, incoming.receipt);
+  const { seenCount, recipientCount } = incoming;
+  if (recipientCount === undefined) return { receipt };
+  const sameAudience = shown.recipientCount === recipientCount;
+  return {
+    receipt,
+    seenCount: sameAudience ? Math.max(shown.seenCount, seenCount) : seenCount,
+    recipientCount,
+  };
+}
+
 function compareMessages(a, b) {
   const diff = timeOf(a) - timeOf(b);
   if (diff !== 0) return diff;
   return String(a._id).localeCompare(String(b._id));
+}
+
+function differs(message, changes) {
+  return Object.keys(changes).some((key) => message[key] !== changes[key]);
 }
 
 export function mergeMessages(existing = [], incoming = []) {
@@ -23,8 +39,8 @@ export function mergeMessages(existing = [], incoming = []) {
     const isOptimistic = Boolean(message.pending || message.failed);
     if (!isOptimistic && message.clientId) realClientIds.add(message.clientId);
     const shown = byId.get(message._id);
-    const receipt = shown ? laterReceipt(shown.receipt, message.receipt) : message.receipt;
-    byId.set(message._id, receipt === message.receipt ? message : { ...message, receipt });
+    const changes = shown?.receipt ? latestReceipt(shown, message) : {};
+    byId.set(message._id, differs(message, changes) ? { ...message, ...changes } : message);
   }
 
   const merged = [];
@@ -36,7 +52,12 @@ export function mergeMessages(existing = [], incoming = []) {
   return merged.sort(compareMessages);
 }
 
-export function mergeLatestPage(existing = [], page = [], { nextCursor, olderCursor }) {
+export function mergeLatestPage(
+  existing = [],
+  page = [],
+  { nextCursor, olderCursor, firstPage = false }
+) {
+  if (firstPage) return { messages: mergeMessages(existing, page), olderCursor: nextCursor };
   const isOptimistic = (m) => Boolean(m.pending || m.failed);
   const shownIds = new Set(existing.filter((m) => !isOptimistic(m)).map((m) => m._id));
   const overlaps = page.some((m) => shownIds.has(m._id));
@@ -51,14 +72,14 @@ export function mergeLatestPage(existing = [], page = [], { nextCursor, olderCur
 }
 
 export function applyReceipts(messages, receipts = []) {
-  const next = new Map(receipts.map((r) => [r.messageId, r.receipt]));
+  const next = new Map(receipts.map((r) => [r.messageId, r]));
   let changed = false;
   const result = messages.map((m) => {
     if (!next.has(m._id)) return m;
-    const receipt = laterReceipt(m.receipt, next.get(m._id));
-    if (receipt === m.receipt) return m;
+    const changes = latestReceipt(m, next.get(m._id));
+    if (!differs(m, changes)) return m;
     changed = true;
-    return { ...m, receipt };
+    return { ...m, ...changes };
   });
   return changed ? result : messages;
 }

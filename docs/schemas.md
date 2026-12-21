@@ -105,16 +105,21 @@ Polymorphic vote records enforcing the concurrency-critical one-vote-per-user ru
 
 ### 1.7 `conversations` (`server/src/models/Conversation.js`)
 
-One-to-one chat between two users, including chat requests.
+One-to-one chats between two users, including chat requests, and private groups.
 
 - **Fields:**
-  - `participants`: `[ObjectId -> User]` (exactly 2, stored sorted)
-  - `pairKey`: `"<smallerId>:<largerId>"` (one conversation per pair of users)
+  - `type`: `'direct' | 'group'` (records created before groups have no `type` and are direct)
+  - `name`, `owner`: `String` (up to 50 characters), `ObjectId -> User` (groups only)
+  - `invites`: `[{ user, createdAt }]` (groups only; people who have not accepted)
+  - `ignoredBy`: `[ObjectId -> User]` (people who ignored this group's invite; kept if the invite is cancelled)
+  - `participants`: `[ObjectId -> User]` (direct: exactly 2, stored sorted; group: 1 to 20 accepted members in joining order)
+  - `pairKey`: `"<smallerId>:<largerId>"` (one conversation per pair of users); groups use `"group:<creatorId>:<clientId>"` (a retry creates one group)
   - `requestedBy`: `ObjectId -> User` (who sent the first message)
   - `status`: `'pending' | 'accepted' | 'ignored'` (an ignored request still looks pending to its requester)
   - `lastMessage`: `{ body, image, sender, createdAt }` (list preview; `image` is a `Boolean`; an empty `body` without an image means that message was deleted); `lastMessageAt`: `Date` (sort key)
   - `unreadCounts`: `Map<userId, Number>`
-- **Indexes:** **Unique `{ pairKey: 1 }`** (safe under simultaneous "start chat"); `{ participants: 1, lastMessageAt: -1, _id: -1 }`.
+- **Indexes:** **Unique `{ pairKey: 1 }`** (safe under simultaneous "start chat"); `{ participants: 1, lastMessageAt: -1, _id: -1 }`; `{ 'invites.user': 1, lastMessageAt: -1, _id: -1 }`.
+- Members and invites of a group together never exceed 20. A group is deleted when its last member leaves.
 
 ### 1.8 `messages` (`server/src/models/Message.js`)
 
@@ -125,7 +130,8 @@ One-to-one chat between two users, including chat requests.
   - `clientId`: `String` (idempotency key created by the client once per message and reused on retries)
   - `editedAt`: `Date | null` (last edit by the sender)
   - `deletedAt`: `Date | null` (deleted for everyone; `body` is erased at the same time)
-  - `deliveredAt`, `readAt`: `Date | null` (reached the recipient's app / seen; returned only to the sender)
+  - `deliveredAt`, `readAt`: `Date | null` (reached the recipient's app / seen; returned only to the sender; direct chats only)
+  - `recipients`: `[{ user, deliveredAt, readAt }]` (groups only; the other members when it was sent)
 - **Indexes:** `{ conversation: 1, createdAt: -1, _id: -1 }`; **unique `{ sender: 1, clientId: 1 }`** (a double-click or retry stores one message).
 
 ### 1.9 `savedposts` (`server/src/models/SavedPost.js`)

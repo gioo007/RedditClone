@@ -121,6 +121,12 @@ export const chatStartRateLimiter = createTokenBucketLimiter({
   message: 'You are starting too many chats. Please try again later.',
 });
 
+export const chatInviteRateLimiter = createTokenBucketLimiter({
+  capacity: 10,
+  refillPerSecond: 1 / 60,
+  message: 'You are inviting people too fast. Please try again later.',
+});
+
 export const aiSummaryRateLimiter = createUserRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 10,

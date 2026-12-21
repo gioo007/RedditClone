@@ -22,9 +22,10 @@ async function authenticate(socket, next) {
     const token = socket.handshake.auth?.token;
     if (typeof token !== 'string' || !token) throw new Error('missing token');
     const payload = verifyAccessToken(token);
-    const user = await User.findById(payload.sub).select('_id');
+    const user = await User.findById(payload.sub).select('_id username');
     if (!user) throw new Error('unknown user');
     socket.data.userId = String(user._id);
+    socket.data.username = user.username;
     next();
   } catch {
     next(new Error('unauthorized'));
@@ -36,7 +37,7 @@ const EVENT_WINDOW_MS = 1000;
 const MAX_EVENTS_PER_WINDOW = 10;
 
 function handleTyping(socket) {
-  const userId = socket.data.userId;
+  const { userId, username } = socket.data;
   const lastTyping = new Map();
   let queue = Promise.resolve();
   let windowStart = 0;
@@ -52,13 +53,16 @@ function handleTyping(socket) {
       participants: userId,
       status: 'accepted',
     })
-      .select('participants')
+      .select('type participants')
       .lean();
     if (!conversation) return;
 
     lastTyping.set(conversationId, { typing, at: Date.now() });
-    const otherId = conversation.participants.map(String).find((id) => id !== userId);
-    emitToUser(otherId, 'chat:typing', { conversationId, typing });
+    const payload = { conversationId, typing };
+    if (conversation.type === 'group') Object.assign(payload, { userId, username });
+    for (const id of conversation.participants.map(String)) {
+      if (id !== userId) emitToUser(id, 'chat:typing', payload);
+    }
   }
 
   socket.on('chat:typing', (payload) => {
