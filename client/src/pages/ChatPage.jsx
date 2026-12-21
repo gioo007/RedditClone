@@ -35,9 +35,6 @@ function Notice({ title, children }) {
   );
 }
 
-/**
- * First message to someone you have no conversation with yet (/chat/new/:username).
- */
 function NewChat({ username }) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -83,8 +80,6 @@ function NewChat({ username }) {
     try {
       const res = await api.chat.start({ username, body: text, clientId: newClientId() });
       const { conversation, message } = res.data;
-      // A chat already existed (e.g. started by the other person a moment ago): don't drop
-      // the text. Send it there if possible, otherwise say why it wasn't sent.
       if (!message) {
         if (conversation.status === 'accepted') {
           await api.chat.send(conversation._id, { body: text, clientId: newClientId() });
@@ -103,7 +98,7 @@ function NewChat({ username }) {
         'danger'
       );
       setSending(false);
-      return false; // the composer puts the text back
+      return false;
     }
     return true;
   }

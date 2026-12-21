@@ -7,24 +7,20 @@ import {
   useRef,
   useState,
 } from 'react';
-import { USE_MOCKS } from '../api/index.js';
-import { MOCK_NOTIFICATIONS } from '../api/mockData.js';
 import { socialService } from '../api/socialService.js';
+import { useNotificationFeed } from '../hooks/useNotificationFeed.js';
+import { mergeSavedPostIds } from '../utils/hiveHelpers.js';
 import { useAuth } from './AuthContext.jsx';
 
-const SAVED_KEY = 'hivepost_saved_posts_v1';
-
-function readSavedIds() {
-  if (typeof window === 'undefined') return [];
+function removeLegacySavedPosts() {
   try {
-    const raw = window.localStorage.getItem(SAVED_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+    window.localStorage.removeItem('hivepost_saved_posts_v1');
   } catch {
-    return [];
+    return;
   }
 }
+
+removeLegacySavedPosts();
 
 const HiveContext = createContext(null);
 
@@ -33,14 +29,24 @@ export function HiveProvider({ children }) {
   const [communities, setCommunities] = useState([]);
   const [communitiesLoading, setCommunitiesLoading] = useState(true);
   const [communitiesError, setCommunitiesError] = useState(null);
-  const [savedPostIds, setSavedPostIds] = useState(readSavedIds);
-  const [notifications, setNotifications] = useState(() => (USE_MOCKS ? MOCK_NOTIFICATIONS : []));
+  const [loadedSavedIds, setLoadedSavedIds] = useState([]);
+  const [saveChanges, setSaveChanges] = useState({});
   const [toasts, setToasts] = useState([]);
 
   const postListenersRef = useRef(new Set());
   const communityListenersRef = useRef(new Set());
 
+  const savingRef = useRef(new Set());
+
   const activeUser = user || null;
+  const activeUserId = activeUser?._id || null;
+  const activeUserIdRef = useRef(activeUserId);
+  const notificationFeed = useNotificationFeed(activeUserId);
+
+  const savedPostIds = useMemo(
+    () => mergeSavedPostIds(loadedSavedIds, saveChanges),
+    [loadedSavedIds, saveChanges]
+  );
 
   const pushToast = useCallback((message, tone = 'honey') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -112,12 +118,34 @@ export function HiveProvider({ children }) {
   }, [refreshCommunities, isAuthenticated]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(SAVED_KEY, JSON.stringify(savedPostIds));
-    } catch {
-      // ignore storage errors
-    }
-  }, [savedPostIds]);
+    activeUserIdRef.current = activeUserId;
+    savingRef.current = new Set();
+    setLoadedSavedIds([]);
+    setSaveChanges({});
+    if (!activeUserId) return undefined;
+
+    let cancelled = false;
+    socialService
+      .getSavedPostIds()
+      .then((res) => {
+        if (!cancelled) setLoadedSavedIds(res?.data || []);
+      })
+      .catch(() => {
+        if (!cancelled) pushToast('Could not load your saved posts', 'danger');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUserId, pushToast]);
+
+  useEffect(
+    () =>
+      subscribePostEvents((event) => {
+        if (event.type !== 'deleted' && event.type !== 'removed') return;
+        setSaveChanges((prev) => ({ ...prev, [event.postId]: false }));
+      }),
+    [subscribePostEvents]
+  );
 
   const votePost = useCallback(
     async (postId, requestedValue, currentVote = 0) => {
@@ -151,14 +179,32 @@ export function HiveProvider({ children }) {
   );
 
   const toggleSavePost = useCallback(
-    (postId) => {
-      setSavedPostIds((prev) => {
-        const exists = prev.includes(postId);
-        pushToast(exists ? 'Removed from saved posts' : 'Saved to your comb');
-        return exists ? prev.filter((id) => id !== postId) : [postId, ...prev];
-      });
+    async (postId) => {
+      if (!isAuthenticated) {
+        pushToast('Sign in to save posts', 'danger');
+        return;
+      }
+      const saving = savingRef.current;
+      if (saving.has(postId)) return;
+      saving.add(postId);
+
+      const wasSaved = savedPostIds.includes(postId);
+      setSaveChanges((prev) => ({ ...prev, [postId]: !wasSaved }));
+      try {
+        await (wasSaved ? socialService.unsavePost(postId) : socialService.savePost(postId));
+        if (activeUserIdRef.current === activeUserId) {
+          pushToast(wasSaved ? 'Removed from saved posts' : 'Saved to your comb');
+        }
+      } catch (err) {
+        if (activeUserIdRef.current === activeUserId) {
+          setSaveChanges((prev) => ({ ...prev, [postId]: wasSaved }));
+          pushToast(err.message || 'Could not update saved posts', 'danger');
+        }
+      } finally {
+        saving.delete(postId);
+      }
     },
-    [pushToast]
+    [isAuthenticated, activeUserId, savedPostIds, pushToast]
   );
 
   const createPost = useCallback(
@@ -364,15 +410,23 @@ export function HiveProvider({ children }) {
     [isAuthenticated, setUser, emitPostEvent, pushToast]
   );
 
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  }, []);
-
-  const markNotificationRead = useCallback((id) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-  }, []);
-
-  const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
+  const updateNotificationPref = useCallback(
+    async (key, value) => {
+      const apply = (next) =>
+        setUser((prev) =>
+          prev ? { ...prev, notificationPrefs: { ...prev.notificationPrefs, [key]: next } } : prev
+        );
+      apply(value);
+      try {
+        await socialService.updateMe({ notificationPrefs: { [key]: value } });
+      } catch (err) {
+        if (activeUserIdRef.current !== activeUserId) return;
+        apply(!value);
+        pushToast(err.message || 'Could not save notification settings', 'danger');
+      }
+    },
+    [activeUserId, setUser, pushToast]
+  );
 
   const value = useMemo(
     () => ({
@@ -380,8 +434,8 @@ export function HiveProvider({ children }) {
       communitiesLoading,
       communitiesError,
       savedPostIds,
-      notifications,
-      unreadCount,
+      saveChanges,
+      ...notificationFeed,
       toasts,
       activeUser,
       isAuthenticated,
@@ -400,8 +454,7 @@ export function HiveProvider({ children }) {
       createCommunity,
       updateCommunity,
       updateCurrentProfile,
-      markAllNotificationsRead,
-      markNotificationRead,
+      updateNotificationPref,
       pushToast,
       dismissToast,
     }),
@@ -410,8 +463,8 @@ export function HiveProvider({ children }) {
       communitiesLoading,
       communitiesError,
       savedPostIds,
-      notifications,
-      unreadCount,
+      saveChanges,
+      notificationFeed,
       toasts,
       activeUser,
       isAuthenticated,
@@ -430,8 +483,7 @@ export function HiveProvider({ children }) {
       createCommunity,
       updateCommunity,
       updateCurrentProfile,
-      markAllNotificationsRead,
-      markNotificationRead,
+      updateNotificationPref,
       pushToast,
       dismissToast,
     ]

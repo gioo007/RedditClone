@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import AppLayout from './components/AppLayout.jsx';
+import SoundAlerts from './components/SoundAlerts.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { ChatProvider } from './context/ChatContext.jsx';
 import { HiveProvider } from './context/HiveContext.jsx';
@@ -58,6 +59,7 @@ export default function App() {
     <PreferencesProvider>
       <AuthProvider>
         <ChatProvider>
+          <SoundAlerts />
           <HiveProvider>
             <BrowserRouter>
               <AppRoutes />

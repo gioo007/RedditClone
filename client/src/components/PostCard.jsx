@@ -18,6 +18,7 @@ import {
   TrashIcon,
   UpvoteIcon,
 } from './Icons.jsx';
+import { MarkdownPreview } from './Markdown.jsx';
 import ModRemoveModal from './ModRemoveModal.jsx';
 
 export default function PostCard({ post, hideCommunity = false, isModerator }) {
@@ -216,7 +217,7 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
 
           {!isCompact && post.content && (
             <p className="mt-2 line-clamp-3 max-w-[68ch] text-sm leading-relaxed text-hive-secondary">
-              {post.content}
+              <MarkdownPreview text={post.content} />
             </p>
           )}
 

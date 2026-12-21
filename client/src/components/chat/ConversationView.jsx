@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/index.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useChat, useChatEvent } from '../../context/ChatContext.jsx';
 import { useHive } from '../../context/HiveContext.jsx';
+import { dayLabel, startsNewDay } from '../../utils/chatDays.js';
+import { chatImageCache, imageKey, imageSrc } from '../../utils/chatImage.js';
 import {
   applyReceipts,
   markDeleted,
@@ -20,7 +30,6 @@ import RequestBanner from './RequestBanner.jsx';
 
 const PAGE_SIZE = 30;
 const NEAR_BOTTOM_PX = 120;
-// Hide "is typing" if no update arrives (the sender repeats it every 2.5 s while typing).
 const TYPING_TIMEOUT_MS = 6000;
 
 function sendErrorText(err) {
@@ -51,7 +60,6 @@ export default function ConversationView({ conversationId }) {
     () => createTypingNotifier({ send: (typing) => sendTyping(conversationId, typing) }),
     [conversationId, sendTyping]
   );
-  // Leaving the chat counts as "stopped typing".
   useEffect(() => () => typingNotifier.stop(), [typingNotifier]);
 
   const showOtherTyping = useCallback((typing) => {
@@ -60,14 +68,12 @@ export default function ConversationView({ conversationId }) {
     if (typing) typingTimerRef.current = setTimeout(() => setOtherTyping(false), TYPING_TIMEOUT_MS);
   }, []);
   useEffect(() => () => clearTimeout(typingTimerRef.current), []);
-  // A reconnect may have missed the "stopped" signal.
   useEffect(() => showOtherTyping(false), [connectionEpoch, conversationId, showOtherTyping]);
 
   const scrollRef = useRef(null);
   const nearBottomRef = useRef(true);
   const restoreScrollRef = useRef(null);
   const loadedIdRef = useRef(null);
-  // Latest values for the reconnect refetch, without making it re-run on every message.
   const messagesRef = useRef(messages);
   const olderCursorRef = useRef(olderCursor);
   messagesRef.current = messages;
@@ -78,11 +84,10 @@ export default function ConversationView({ conversationId }) {
       const res = await api.chat.markRead(conversationId);
       if (res?.data) setConversation(res.data);
     } catch {
-      // Read state is best-effort.
+      return;
     }
   }, [conversationId]);
 
-  // Load the conversation and its newest messages; on reconnect, merge in anything missed.
   useEffect(() => {
     let active = true;
     const firstLoad = loadedIdRef.current !== conversationId;
@@ -109,8 +114,6 @@ export default function ConversationView({ conversationId }) {
           setMessages(mergeMessages([], page));
           setOlderCursor(nextCursor);
         } else {
-          // After a reconnect: merge, or start over from this page if it can't reach
-          // what is shown (more was missed than one page holds).
           const result = mergeLatestPage(messagesRef.current, page, {
             nextCursor,
             olderCursor: olderCursorRef.current,
@@ -150,7 +153,6 @@ export default function ConversationView({ conversationId }) {
     setMessages((prev) => mergeMessages(prev, [payload.message]));
   });
 
-  // Live ticks on my messages: delivered / seen.
   useChatEvent('chat:receipts', (payload) => {
     if (payload?.conversationId !== conversationId) return;
     setMessages((prev) => applyReceipts(prev, payload.receipts));
@@ -165,7 +167,6 @@ export default function ConversationView({ conversationId }) {
     if (payload?.conversation?._id === conversationId) setConversation(payload.conversation);
   });
 
-  // Keep the view pinned to the bottom for new messages, and steady when older ones load.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -230,7 +231,7 @@ export default function ConversationView({ conversationId }) {
     }
   }
 
-  async function deliver(text, clientId) {
+  async function deliver(text, clientId, picture = null) {
     typingNotifier.stop();
     const tempId = `tmp-${clientId}`;
     const optimistic = {
@@ -239,9 +240,12 @@ export default function ConversationView({ conversationId }) {
       conversation: conversationId,
       sender: meId,
       body: text,
+      image: picture && { width: picture.width, height: picture.height },
+      picture,
       createdAt: new Date().toISOString(),
       pending: true,
     };
+    if (picture) chatImageCache.put(imageKey(optimistic), Promise.resolve(imageSrc(picture)));
     nearBottomRef.current = true;
     setMessages((prev) =>
       mergeMessages(
@@ -250,7 +254,13 @@ export default function ConversationView({ conversationId }) {
       )
     );
     try {
-      const res = await api.chat.send(conversationId, { body: text, clientId });
+      const res = await api.chat.send(conversationId, {
+        body: text,
+        clientId,
+        ...(picture && {
+          image: { data: picture.data, width: picture.width, height: picture.height },
+        }),
+      });
       setMessages((prev) => mergeMessages(prev, [res.data.message]));
     } catch (err) {
       setMessages((prev) =>
@@ -343,16 +353,29 @@ export default function ConversationView({ conversationId }) {
           </div>
         )}
         {loading && <p className="text-center text-xs text-hive-muted">Loading messages…</p>}
-        {messages.map((message) => (
-          <MessageBubble
-            key={message._id}
-            message={message}
-            own={message.sender === meId}
-            onRetry={(failed) => deliver(failed.body, failed.clientId)}
-            onInfo={setInfoFor}
-            onEdit={editMessage}
-            onDelete={deleteMessage}
-          />
+        {messages.map((message, index) => (
+          <Fragment key={message._id}>
+            {startsNewDay(message, messages[index - 1]) && (
+              <div className="flex items-center gap-3 py-2">
+                <span aria-hidden="true" className="h-px flex-1 bg-hive-border" />
+                <time
+                  dateTime={message.createdAt}
+                  className="text-[11px] font-bold text-hive-muted"
+                >
+                  {dayLabel(message.createdAt)}
+                </time>
+                <span aria-hidden="true" className="h-px flex-1 bg-hive-border" />
+              </div>
+            )}
+            <MessageBubble
+              message={message}
+              own={message.sender === meId}
+              onRetry={(failed) => deliver(failed.body, failed.clientId, failed.picture)}
+              onInfo={setInfoFor}
+              onEdit={editMessage}
+              onDelete={deleteMessage}
+            />
+          </Fragment>
         ))}
       </div>
 
@@ -362,7 +385,10 @@ export default function ConversationView({ conversationId }) {
 
       <MessageComposer
         disabled={!canSend}
-        onSend={(text) => deliver(text, newClientId())}
+        allowImages
+        onSend={(text, picture) => {
+          deliver(text, newClientId(), picture);
+        }}
         onTyping={(hasText) => (hasText ? typingNotifier.typed() : typingNotifier.stop())}
         placeholder={
           canSend ? `Message u/${other.username || ''}` : 'You can send messages once accepted'

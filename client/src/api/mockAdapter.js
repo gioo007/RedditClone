@@ -1,10 +1,18 @@
-import { MOCK_COMMENTS, MOCK_COMMUNITIES, MOCK_POSTS, MOCK_USERS } from './mockData.js';
+import {
+  MOCK_COMMENTS,
+  MOCK_COMMUNITIES,
+  MOCK_NOTIFICATIONS,
+  MOCK_POSTS,
+  MOCK_USERS,
+} from './mockData.js';
 
 let postsState = structuredClone(MOCK_POSTS);
 let commentsState = structuredClone(MOCK_COMMENTS);
 let communitiesState = structuredClone(MOCK_COMMUNITIES);
 let usersState = structuredClone(MOCK_USERS);
+let notificationsState = structuredClone(MOCK_NOTIFICATIONS);
 let currentUser = usersState[0];
+let savedState = {};
 let idCounter = 500;
 
 export function resetMockState() {
@@ -13,6 +21,8 @@ export function resetMockState() {
   communitiesState = structuredClone(MOCK_COMMUNITIES);
   usersState = structuredClone(MOCK_USERS);
   currentUser = usersState[0];
+  savedState = {};
+  notificationsState = structuredClone(MOCK_NOTIFICATIONS);
   idCounter = 500;
 }
 
@@ -51,6 +61,12 @@ function sortPosts(items, sortParam) {
     list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
   return list;
+}
+
+function visibleSavedPosts() {
+  return (savedState[currentUser._id] || [])
+    .map((id) => postsState.find((post) => post._id === id))
+    .filter((post) => post && !post.isDeleted && !post.isRemoved);
 }
 
 function applyVoteMutation(target, targetType, value) {
@@ -203,6 +219,15 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     if (body?.bio !== undefined) currentUser.bio = String(body.bio).trim();
     if (body?.avatarUrl !== undefined) currentUser.avatarUrl = String(body.avatarUrl).trim();
     if (body?.bannerUrl !== undefined) currentUser.bannerUrl = String(body.bannerUrl).trim();
+    if (body?.notificationPrefs) {
+      currentUser.notificationPrefs = {
+        replies: true,
+        upvotes: true,
+        mentions: true,
+        ...currentUser.notificationPrefs,
+        ...body.notificationPrefs,
+      };
+    }
     currentUser.updatedAt = new Date().toISOString();
 
     postsState.forEach((post) => {
@@ -218,6 +243,33 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
       }
     });
     return { success: true, data: currentUser };
+  }
+
+  if (normalizedMethod === 'GET' && pathname === '/notifications') {
+    const unreadCount = notificationsState.filter((n) => !n.read).length;
+    return { ...paginateItems(notificationsState, urlObj), unreadCount };
+  }
+
+  const notificationReadMatch = pathname.match(/^\/notifications\/(?:([^/]+)\/read|read-all)$/);
+  if (notificationReadMatch && normalizedMethod === 'POST') {
+    const id = notificationReadMatch[1];
+    const targets = notificationsState.filter((n) => !id || n._id === id);
+    if (id && targets.length === 0) mockNotFound('Notification not found');
+    targets.forEach((n) => {
+      n.read = true;
+    });
+    return {
+      success: true,
+      data: { unreadCount: notificationsState.filter((n) => !n.read).length },
+    };
+  }
+
+  if (normalizedMethod === 'GET' && pathname === '/users/me/saved') {
+    return paginateItems(visibleSavedPosts(), urlObj);
+  }
+
+  if (normalizedMethod === 'GET' && pathname === '/users/me/saved/ids') {
+    return { success: true, data: visibleSavedPosts().map((post) => post._id) };
   }
 
   const userPostsMatch = pathname.match(/^\/users\/([^/]+)\/posts$/);
@@ -568,6 +620,21 @@ export async function handleMockRequest(path, { method = 'GET', body } = {}) {
     const post = postsState.find((p) => p._id === postVoteMatch[1]);
     if (!post) mockNotFound('Post not found');
     return applyVoteMutation(post, 'Post', Number(body?.value ?? 0));
+  }
+
+  const postSaveMatch = pathname.match(/^\/posts\/([^/]+)\/save$/);
+  if (postSaveMatch && ['PUT', 'DELETE'].includes(normalizedMethod)) {
+    const postId = postSaveMatch[1];
+    const saved = normalizedMethod === 'PUT';
+    const ids = savedState[currentUser._id] || [];
+    if (saved) {
+      const post = postsState.find((p) => p._id === postId);
+      if (!post || post.isDeleted || post.isRemoved) mockNotFound('Post not found');
+      if (!ids.includes(postId)) savedState[currentUser._id] = [postId, ...ids];
+    } else {
+      savedState[currentUser._id] = ids.filter((id) => id !== postId);
+    }
+    return { success: true, data: { postId, saved } };
   }
 
   const postSummaryMatch = pathname.match(/^\/posts\/([^/]+)\/summary$/);

@@ -380,7 +380,10 @@ JWT_ISSUER=reddit-clone-api
 JWT_AUDIENCE=reddit-clone-client
 AI_API_KEY=
 CLIENT_URL=http://localhost:5173
+REDIS_URL=
 ```
+
+`REDIS_URL` is optional: set it only when more than one backend runs, so live chat works across servers.
 
 **client/.env**
 

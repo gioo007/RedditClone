@@ -37,6 +37,10 @@ export const env = {
   jwtAudience: process.env.JWT_AUDIENCE || 'reddit-clone-client',
   refreshTokenCookieName: 'reddit_clone_refresh',
   aiApiKey: process.env.AI_API_KEY || '',
+
+  
+
+
   aiModel: process.env.AI_MODEL || 'gemini-3.5-flash-lite',
   clientUrl: clientOrigins[0],
   clientOrigins,
