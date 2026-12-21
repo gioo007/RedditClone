@@ -170,6 +170,11 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
                 (edited)
               </span>
             )}
+            {post.isRecommended && (
+              <span className="rounded-md bg-hive-nectar px-1.5 py-0.5 text-[11px] font-semibold text-hive-honey">
+                Recommended
+              </span>
+            )}
             {post.type === 'link' && (
               <span className="rounded-md bg-hive-nectar px-1.5 py-0.5 text-[11px] font-semibold text-hive-honey">
                 Link

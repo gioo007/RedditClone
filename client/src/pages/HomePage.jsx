@@ -8,9 +8,11 @@ import {
   BeeIcon,
   BookmarkIcon,
   ClockIcon,
+  FlameIcon,
   ImageIcon,
   LinkIcon,
   PlusIcon,
+  SparkleIcon,
   TrophyIcon,
 } from '../components/Icons.jsx';
 import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
@@ -45,6 +47,10 @@ function FeedSkeleton() {
   );
 }
 
+function createFeedSeed() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export default function HomePage({ mode = 'home' }) {
   const { communities, activeUser, isAuthenticated, toggleJoinCommunity, subscribePostEvents } =
     useHive();
@@ -52,29 +58,50 @@ export default function HomePage({ mode = 'home' }) {
   const { prefs, updatePrefs } = usePreferences();
   const { loading: healthLoading, health } = useApiHealth();
 
-  const defaultSort = mode === 'popular' ? 'top' : prefs.defaultSort === 'top' ? 'top' : 'new';
+  const defaultSort =
+    mode === 'popular'
+      ? 'popular'
+      : ['best', 'new', 'top'].includes(prefs.defaultSort)
+        ? prefs.defaultSort
+        : 'best';
   const [sort, setSort] = useState(defaultSort);
   const [feedScope, setFeedScope] = useState(isAuthenticated ? 'joined' : 'all');
+  const [feedSeed, setFeedSeed] = useState(createFeedSeed);
 
   useEffect(() => {
-    setSort(mode === 'popular' ? 'top' : prefs.defaultSort === 'top' ? 'top' : 'new');
+    setSort(
+      mode === 'popular'
+        ? 'popular'
+        : ['best', 'new', 'top'].includes(prefs.defaultSort)
+          ? prefs.defaultSort
+          : 'best'
+    );
+    setFeedSeed(createFeedSeed());
   }, [mode, prefs.defaultSort]);
 
   useEffect(() => {
-    if (!isAuthenticated && feedScope === 'joined') {
+    if (!isAuthenticated) {
       setFeedScope('all');
+    } else if (mode === 'home') {
+      setFeedScope('joined');
     }
-  }, [isAuthenticated, feedScope]);
+  }, [isAuthenticated, mode]);
+
+  const isDynamicSort = sort === 'best' || sort === 'popular';
 
   const feedFetcher = useCallback(
     ({ cursor, limit }) => {
-      const params = { sort, limit, ...(cursor ? { cursor } : {}) };
+      const params = {
+        sort,
+        limit,
+        ...(cursor ? { cursor } : isDynamicSort ? { seed: feedSeed } : {}),
+      };
       if (mode === 'popular' || feedScope === 'all') {
         return socialService.getPopularPosts(params);
       }
       return socialService.getFeed(params);
     },
-    [mode, feedScope, sort]
+    [mode, feedScope, sort, isDynamicSort, feedSeed]
   );
 
   const {
@@ -89,7 +116,7 @@ export default function HomePage({ mode = 'home' }) {
     reload,
   } = useCursorPagination({
     fetcher: feedFetcher,
-    deps: [mode, feedScope, sort, isAuthenticated],
+    deps: [mode, feedScope, sort, isAuthenticated, isDynamicSort ? feedSeed : 'static'],
     enabled: mode !== 'saved' && !authLoading,
     limit: 20,
   });
@@ -133,8 +160,21 @@ export default function HomePage({ mode = 'home' }) {
     mode === 'saved'
       ? 'Threads you bookmarked to revisit later.'
       : mode === 'popular'
-        ? 'Highest-nectar conversations from every public hive right now.'
-        : 'Fresh discussions, links, and field notes from your communities.';
+        ? 'Buzzing conversations ranked by popularity and momentum across all hives.'
+        : 'Posts from your joined hives mixed with recommended threads — refreshes dynamically.';
+
+  const sortTabs =
+    mode === 'popular'
+      ? [
+          { id: 'popular', label: 'Popular', icon: FlameIcon },
+          { id: 'top', label: 'Top', icon: TrophyIcon },
+          { id: 'new', label: 'New', icon: ClockIcon },
+        ]
+      : [
+          { id: 'best', label: 'For You', icon: SparkleIcon },
+          { id: 'new', label: 'New', icon: ClockIcon },
+          { id: 'top', label: 'Top', icon: TrophyIcon },
+        ];
 
   return (
     <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 xl:grid-cols-12">
@@ -231,16 +271,22 @@ export default function HomePage({ mode = 'home' }) {
         {mode !== 'saved' && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hive-border bg-hive-surface px-3 py-2">
             <div className="flex items-center gap-1" role="tablist" aria-label="Sort posts">
-              {[
-                { id: 'new', label: 'New', icon: ClockIcon },
-                { id: 'top', label: 'Top', icon: TrophyIcon },
-              ].map(({ id, label, icon: Icon }) => (
+              {sortTabs.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   type="button"
                   role="tab"
                   aria-selected={sort === id}
-                  onClick={() => setSort(id)}
+                  onClick={() => {
+                    if (sort === id && (id === 'best' || id === 'popular')) {
+                      setFeedSeed(createFeedSeed());
+                    } else {
+                      if (id === 'best' || id === 'popular') {
+                        setFeedSeed(createFeedSeed());
+                      }
+                      setSort(id);
+                    }
+                  }}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                     sort === id
                       ? 'bg-hive-nectar text-hive-honey'
@@ -264,7 +310,7 @@ export default function HomePage({ mode = 'home' }) {
                       : 'bg-hive-recessed text-hive-secondary hover:text-hive-ink'
                   }`}
                 >
-                  My Hives
+                  My Feed
                 </button>
                 <button
                   type="button"

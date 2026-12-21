@@ -681,6 +681,7 @@ export default function SettingsPage() {
                     onChange={(e) => updatePrefs({ defaultSort: e.target.value })}
                     className="mt-1.5 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
                   >
+                    <option value="best">For You (Dynamic)</option>
                     <option value="new">New</option>
                     <option value="top">Top Nectar</option>
                   </select>
