@@ -45,7 +45,8 @@ async function sendWebhookAlert(url, payload) {
 }
 
 async function dispatchFeedbackAlerts(doc, username) {
-  const notifyEmail = env.feedbackNotifyEmail;
+  const notifyEmail =
+    env.feedbackNotifyEmail || (env.smtpHost && env.smtpUser ? env.smtpUser.trim() : '');
   const webhookUrl = env.feedbackWebhookUrl;
   if (!notifyEmail && !webhookUrl) return;
 
