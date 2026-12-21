@@ -1,7 +1,7 @@
 # Deployment notes:
-# - This Compose project runs MongoDB, 3 load-balanced API replicas, and the
-#   Nginx-served frontend together.
-# - Compose gives services a private network: use "mongo" and "server-1..3"
+# - This Compose project runs MongoDB, Redis (for Socket.IO multi-server chat),
+#   3 load-balanced API replicas, and the Nginx-served frontend together.
+# - Compose gives services a private network: use "mongo", "redis", and "server-1..3"
 #   as container hostnames.
 # - Port mappings use HOST_PORT:CONTAINER_PORT. API replicas are internal-only behind
 #   Nginx (host port 5173 -> container port 80) to avoid host port conflicts.
@@ -13,13 +13,16 @@
 #   may also require same-site hosting/proxying and production cookie configuration.
 # - Local fallback secrets and development settings below are not production credentials.
 x-server-base: &server-base
+  image: redditclone-server:latest # Tag the server image locally as redditclone-server:latest.
   build:
     context: .
     dockerfile: server/Dockerfile
   restart: unless-stopped
-  # Wait for MongoDB readiness, not merely for its container to start.
+  # Wait for MongoDB and Redis readiness, not merely for their containers to start.
   depends_on:
     mongo:
+      condition: service_healthy
+    redis:
       condition: service_healthy
   # Internal-only port on Compose's private network; Nginx load-balances across replicas.
   expose:
@@ -30,27 +33,24 @@ x-server-env: &server-env
   PORT: 5000
   MONGODB_URI: mongodb://mongo:27017/reddit_clone?replicaSet=rs0
   DB_MAX_POOL_SIZE: ${DB_MAX_POOL_SIZE:-15}
+  REDIS_URL: redis://redis:6379 # Share Socket.IO chat events across server-1, server-2, and server-3.
   JWT_SECRET: ${JWT_SECRET:-dev-local-docker-jwt-secret-change-in-production-32b}
   JWT_ISSUER: ${JWT_ISSUER:-reddit-clone-api}
   JWT_AUDIENCE: ${JWT_AUDIENCE:-reddit-clone-client}
   AI_API_KEY: ${AI_API_KEY:-}
-  AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}
+  AI_MODEL: ${AI_MODEL:-gemini-3.5-flash-lite}
   CLIENT_URL: ${CLIENT_URL:-http://localhost:5173}
 
 services:
   mongo:
-    image: mongo:7
-    restart: unless-stopped
-    # A single-member replica set supports this app's MongoDB transactions; it is not HA.
-    command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
-    # Host access for local tools; the API uses mongo:27017 over Compose's private network.
-    ports:
-      - '27017:27017'
-    # Named volume keeps DB files when the container is recreated.
-    volumes:
+    image: mongo:7 # Run MongoDB version 7.
+    restart: unless-stopped # Restart MongoDB automatically unless it is explicitly stopped.
+    command: ['mongod', '--replSet', 'rs0', '--bind_ip_all'] # Start MongoDB with the replica set required by the app.
+    ports: # Expose MongoDB only on the host loopback interface.
+      - '127.0.0.1:27017:27017'
+    volumes: # Persist MongoDB data across container recreation.
       - mongo_data:/data/db
-    # Initializes rs0 on first start and gates API startup on database readiness.
-    healthcheck:
+    healthcheck: # Verify MongoDB is reachable and initialize the replica set if needed.
       test:
         [
           'CMD',
@@ -59,10 +59,20 @@ services:
           '--eval',
           "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }",
         ]
+      interval: 5s # Check MongoDB every 5 seconds.
+      timeout: 5s # Allow each health check 5 seconds to complete.
+      retries: 15 # Require 15 consecutive failures before marking it unhealthy.
+      start_period: 5s # Give MongoDB 5 seconds to start before retry failures count.
+
+  redis:
+    image: redis:7-alpine # Redis pub/sub for Socket.IO multi-server chat events.
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
-      timeout: 5s
-      retries: 15
-      start_period: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
 
   server-1:
     <<: *server-base
@@ -83,15 +93,13 @@ services:
       INSTANCE_ID: server-3
 
   client:
-    build:
-      context: .
-      dockerfile: client/Dockerfile
-      # Build args are embedded during Vite's build, not runtime container settings.
-      args:
-        VITE_API_URL: /api
+    build: # Build the browser app and Nginx reverse proxy.
+      context: . # Use the repository root as the build context.
+      dockerfile: client/Dockerfile # Build from the client-specific Dockerfile.
+      args: # Pass build-time variables into the browser bundle.
+        VITE_API_URL: /api # Route browser API calls through Nginx.
         VITE_USE_MOCKS: ${VITE_USE_MOCKS:-false}
-    restart: unless-stopped
-    # Nginx listens on container port 80; open the app on host port 5173.
+    restart: unless-stopped # Restart the client automatically unless it is explicitly stopped.
     depends_on:
       server-1:
         condition: service_healthy
@@ -99,8 +107,8 @@ services:
         condition: service_healthy
       server-3:
         condition: service_healthy
-    ports:
-      - '5173:80'
+    ports: # Publish Nginx port 80 through a configurable host port.
+      - '${CLIENT_PORT:-5173}:80'
 
 volumes:
-  mongo_data:
+  mongo_data: # Named volume for persistent MongoDB storage.

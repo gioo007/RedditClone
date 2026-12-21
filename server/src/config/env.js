@@ -6,6 +6,24 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
+export function parseClientOrigins(rawClientUrl) {
+  const origins = (rawClientUrl || 'http://localhost:5173')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      try {
+        return new URL(entry).origin;
+      } catch {
+        return entry;
+      }
+    });
+
+  return origins.length > 0 ? origins : ['http://localhost:5173'];
+}
+
+const clientOrigins = parseClientOrigins(process.env.CLIENT_URL);
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 5000,
@@ -19,6 +37,10 @@ export const env = {
   jwtAudience: process.env.JWT_AUDIENCE || 'reddit-clone-client',
   refreshTokenCookieName: 'reddit_clone_refresh',
   aiApiKey: process.env.AI_API_KEY || '',
-  aiModel: process.env.AI_MODEL || 'gemini-2.5-flash',
-  clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  aiModel: process.env.AI_MODEL || 'gemini-3.5-flash-lite',
+  clientUrl: clientOrigins[0],
+  clientOrigins,
+  // Optional. Set when more than one backend runs (Docker server-1/server-2) so chat
+  // events reach users connected to the other server. Empty = single server, in memory.
+  redisUrl: process.env.REDIS_URL || '',
 };

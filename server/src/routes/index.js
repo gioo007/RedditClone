@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import authRoutes from './auth.routes.js';
+import chatRoutes from './chat.routes.js';
 import commentRoutes, { postCommentsRouter } from './comments.js';
 import communityRoutes from './community.routes.js';
 import feedRoutes from './feed.routes.js';
@@ -20,6 +21,7 @@ router.use('/posts', postRoutes);
 router.use('/posts/:id/comments', postCommentsRouter);
 router.use('/comments', commentRoutes);
 router.use('/search', searchRoutes);
+router.use('/chat', chatRoutes);
 router.use('/', voteRoutes);
 
 export default router;

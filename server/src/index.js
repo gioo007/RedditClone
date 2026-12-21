@@ -2,6 +2,7 @@ import app from './app.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import { env } from './config/env.js';
 import { setShuttingDown } from './controllers/health.controller.js';
+import { closeSocket, initSocket } from './realtime/socket.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -25,8 +26,12 @@ async function startServer() {
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
 
+  // Socket.IO shares the HTTP server and port with Express (path /socket.io).
+  // With REDIS_URL set it also joins the other backend servers through Redis.
+  await initSocket(server);
+
   let isClosing = false;
-  const shutdown = (signal) => {
+  const shutdown = async (signal) => {
     if (isClosing) return;
     isClosing = true;
     setShuttingDown(true);
@@ -40,16 +45,16 @@ async function startServer() {
     }, SHUTDOWN_TIMEOUT_MS);
     forceTimer.unref();
 
-    server.close(async () => {
-      try {
-        await disconnectDB();
-      } finally {
-        process.exit(0);
-      }
-    });
-
     if (typeof server.closeIdleConnections === 'function') {
       server.closeIdleConnections();
+    }
+
+    try {
+      // Closing Socket.IO also closes the HTTP server it is attached to.
+      await closeSocket();
+      await disconnectDB();
+    } finally {
+      process.exit(0);
     }
   };
 

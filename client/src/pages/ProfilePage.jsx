@@ -4,6 +4,7 @@ import { socialService } from '../api/socialService.js';
 import HexAvatar from '../components/HexAvatar.jsx';
 import {
   AlertCircleIcon,
+  ChatIcon,
   ClockIcon,
   CommentIcon,
   SettingsIcon,
@@ -11,6 +12,7 @@ import {
 } from '../components/Icons.jsx';
 import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
 import PostCard from '../components/PostCard.jsx';
+import { useChat } from '../context/ChatContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
 import { useCursorPagination } from '../hooks/useCursorPagination.js';
@@ -21,6 +23,8 @@ export default function ProfilePage() {
   const { username } = useParams();
   const { activeUser, isAuthenticated, savedPostIds, subscribePostEvents } = useHive();
   const { prefs } = usePreferences();
+  // Off in mock mode, where there is no chat server.
+  const { enabled: chatEnabled } = useChat();
 
   const targetUsername = username || activeUser?.username || '';
   const isOwnProfile = Boolean(
@@ -281,6 +285,16 @@ export default function ProfilePage() {
                 </p>
               </div>
             </div>
+
+            {!isOwnProfile && isAuthenticated && chatEnabled && (
+              <Link
+                to={`/chat/new/${encodeURIComponent(profile.username)}`}
+                className="inline-flex items-center gap-1.5 rounded-full bg-hive-honey px-4 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover dark:text-[#1F170E]"
+              >
+                <ChatIcon className="h-3.5 w-3.5" />
+                <span>Chat</span>
+              </Link>
+            )}
 
             {isOwnProfile && (
               <Link

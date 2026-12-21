@@ -59,6 +59,7 @@ const SORT_FIELD_MAP = {
   new: { field: 'createdAt', type: 'date' },
   top: { field: 'score', type: 'number' },
   members: { field: 'memberCount', type: 'number' },
+  recent: { field: 'lastMessageAt', type: 'date' },
 };
 
 /**

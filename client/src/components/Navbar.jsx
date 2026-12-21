@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { socialService } from '../api/socialService.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useChat } from '../context/ChatContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
 import { formatCompact, formatTimeAgo } from '../utils/formatters.js';
@@ -9,6 +10,7 @@ import HexAvatar from './HexAvatar.jsx';
 import {
   BellIcon,
   BookmarkIcon,
+  ChatIcon,
   ChevronDownIcon,
   CloseIcon,
   HiveLogoMark,
@@ -36,6 +38,8 @@ export default function Navbar({ onOpenMobileMenu }) {
     pushToast,
   } = useHive();
   const { prefs, toggleTheme } = usePreferences();
+  const { enabled: chatEnabled, unread: chatUnread } = useChat();
+  const chatBadge = chatUnread.chats + chatUnread.requests;
 
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -312,6 +316,21 @@ export default function Navbar({ onOpenMobileMenu }) {
                 <PlusIcon className="h-4 w-4" />
                 <span className="hidden sm:inline">New Post</span>
               </Link>
+
+              {chatEnabled && (
+                <Link
+                  to="/chat"
+                  aria-label={chatBadge > 0 ? `Chat, ${chatBadge} unread` : 'Chat'}
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full border border-transparent text-hive-secondary transition hover:border-hive-border hover:bg-hive-recessed hover:text-hive-ink"
+                >
+                  <ChatIcon className="h-[18px] w-[18px]" />
+                  {chatBadge > 0 && (
+                    <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-hive-honey px-1 text-[10px] font-extrabold text-[#FFFDF8] dark:text-[#1F170E]">
+                      {chatBadge > 99 ? '99+' : chatBadge}
+                    </span>
+                  )}
+                </Link>
+              )}
 
               {/* Notifications Popover */}
               <div ref={notifRef} className="relative">
