@@ -13,6 +13,7 @@ import {
 } from '../components/Icons.jsx';
 import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
 import PostCard from '../components/PostCard.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { useCursorPagination } from '../hooks/useCursorPagination.js';
 import { formatCompact, formatJoinDate } from '../utils/formatters.js';
@@ -20,6 +21,7 @@ import { applyPostMutationToList, isUserCommunityModerator } from '../utils/hive
 
 export default function CommunityPage() {
   const { communityName } = useParams();
+  const { isLoading: authLoading } = useAuth();
   const {
     activeUser,
     isAuthenticated,
@@ -50,8 +52,9 @@ export default function CommunityPage() {
   }, [communityName]);
 
   useEffect(() => {
+    if (authLoading) return;
     loadCommunity();
-  }, [loadCommunity, isAuthenticated]);
+  }, [loadCommunity, authLoading, isAuthenticated]);
 
   useEffect(() => {
     return subscribeCommunityEvents((event) => {
@@ -88,7 +91,7 @@ export default function CommunityPage() {
   } = useCursorPagination({
     fetcher: postsFetcher,
     deps: [communityName, sort, isAuthenticated],
-    enabled: Boolean(hive),
+    enabled: !authLoading && Boolean(hive),
     limit: 20,
   });
 
@@ -103,7 +106,7 @@ export default function CommunityPage() {
     });
   }, [subscribePostEvents, setHivePosts]);
 
-  if (hiveLoading && !hive) {
+  if ((hiveLoading || authLoading) && !hive) {
     return (
       <main className="mx-auto max-w-6xl space-y-5">
         <div className="animate-pulse rounded-2xl border border-hive-border bg-hive-surface p-6">
@@ -177,18 +180,18 @@ export default function CommunityPage() {
           className="honeycomb-bg h-28 bg-gradient-to-r from-[#F59E0B]/35 via-[#FFC933]/30 to-[#E07A00]/25 bg-cover bg-center sm:h-36"
           style={hive.bannerUrl ? { backgroundImage: `url(${hive.bannerUrl})` } : undefined}
         />
-        <div className="flex flex-wrap items-end justify-between gap-4 px-5 pb-5">
-          <div className="-mt-8 flex items-end gap-4">
-            <div className="rounded-2xl bg-hive-surface p-1.5 shadow-hive">
+        <div className="flex flex-col gap-3 px-4 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-4 sm:px-5 sm:pb-5">
+          <div className="-mt-7 flex min-w-0 items-end gap-3 sm:-mt-8 sm:gap-4">
+            <div className="shrink-0 rounded-2xl bg-hive-surface p-1.5 shadow-hive">
               <HexAvatar name={hive.name} src={hive.iconUrl} size="lg" accent={hive.accentColor} />
             </div>
-            <div className="pb-0.5">
+            <div className="min-w-0 pb-0.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-extrabold tracking-tight text-hive-ink sm:text-2xl">
+                <h1 className="truncate text-xl font-extrabold tracking-tight text-hive-ink sm:text-2xl">
                   {hive.title}
                 </h1>
                 {canModerate && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-hive-nectar px-2.5 py-0.5 text-[11px] font-bold text-hive-honey">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-hive-nectar px-2.5 py-0.5 text-[11px] font-bold text-hive-honey">
                     <ShieldIcon className="h-3 w-3" />
                     <span>Moderator</span>
                   </span>
@@ -206,7 +209,7 @@ export default function CommunityPage() {
               <button
                 type="button"
                 onClick={() => setEditModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-hive-border bg-hive-surface px-4 py-2 text-xs font-bold text-hive-ink transition hover:border-hive-honey hover:text-hive-honey"
+                className="inline-flex items-center gap-1.5 rounded-full border border-hive-border bg-hive-surface px-3.5 py-2 text-xs font-bold text-hive-ink transition active:scale-95 hover:border-hive-honey hover:text-hive-honey sm:px-4"
               >
                 <SettingsIcon className="h-3.5 w-3.5" />
                 <span>Mod Settings</span>
@@ -214,7 +217,7 @@ export default function CommunityPage() {
             )}
             <Link
               to={`/submit?hive=${encodeURIComponent(hive.name)}`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-hive-border bg-hive-surface px-4 py-2 text-xs font-bold text-hive-ink transition hover:bg-hive-recessed"
+              className="inline-flex items-center gap-1.5 rounded-full border border-hive-border bg-hive-surface px-3.5 py-2 text-xs font-bold text-hive-ink transition active:scale-95 hover:bg-hive-recessed sm:px-4"
             >
               <PlusIcon className="h-3.5 w-3.5" />
               <span>Create Post</span>
@@ -222,7 +225,7 @@ export default function CommunityPage() {
             <button
               type="button"
               onClick={() => toggleJoinCommunity(hive.name, hive.isMember)}
-              className={`rounded-full px-5 py-2 text-xs font-bold transition ${
+              className={`rounded-full px-4 py-2 text-xs font-bold transition active:scale-95 sm:px-5 ${
                 hive.isMember
                   ? 'border border-hive-border bg-hive-recessed text-hive-ink hover:border-hive-honey hover:text-hive-honey'
                   : 'bg-hive-honey text-[#FFFDF8] hover:bg-hive-honeyHover dark:text-[#1F170E]'

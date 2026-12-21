@@ -11,6 +11,7 @@ import {
   postIgnore,
   postMessage,
   patchMessage,
+  putReaction,
   postRead,
   patchGroup,
   postGroup,
@@ -38,6 +39,7 @@ import {
   inviteToGroupBodySchema,
   listConversationsQuerySchema,
   messageParamsSchema,
+  reactMessageBodySchema,
   renameGroupBodySchema,
   sendMessageBodySchema,
   startChatBodySchema,
@@ -97,6 +99,13 @@ router.patch(
   validate({ params: messageParamsSchema, body: editMessageBodySchema }),
   chatMessageRateLimiter,
   patchMessage
+);
+
+router.put(
+  '/conversations/:id/messages/:messageId/reaction',
+  validate({ params: messageParamsSchema, body: reactMessageBodySchema }),
+  chatMessageRateLimiter,
+  putReaction
 );
 
 router.delete(

@@ -289,4 +289,89 @@ describe('Feed & Global Post Listings (B2)', () => {
     const badSort = await fetch(`${baseUrl}/api/posts?sort=hot`);
     assert.equal(badSort.status, 400);
   });
+
+  it('GET /api/feed?sort=best blends joined hives with recommended posts and paginates stably per seed', async () => {
+    // Alice joined only JavaScript (commA) -> Home best feed includes both JS posts and recommended RustLang posts
+    const collected = [];
+    let cursor = null;
+    do {
+      const qs = new URLSearchParams({ sort: 'best', limit: '2', seed: 'seed-alpha' });
+      if (cursor) qs.set('cursor', cursor);
+      const res = await fetch(`${baseUrl}/api/feed?${qs.toString()}`, {
+        headers: authHeaders(alice._id),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      const body = await res.json();
+      collected.push(...body.data);
+      cursor = body.pagination.nextCursor;
+    } while (cursor);
+
+    assert.equal(collected.length, 4);
+    assert.equal(new Set(collected.map((p) => p._id)).size, 4);
+    const joinedItems = collected.filter((p) => p.community.name === 'JavaScript');
+    const recommendedItems = collected.filter((p) => p.community.name === 'RustLang');
+    assert.equal(joinedItems.length, 2);
+    assert.equal(recommendedItems.length, 2);
+    assert.ok(joinedItems.every((p) => !p.isRecommended));
+    assert.ok(recommendedItems.every((p) => p.isRecommended === true));
+
+    // User whose joined hive has 0 posts still gets recommended posts on sort=best
+    const emptyBestRes = await fetch(`${baseUrl}/api/feed?sort=best&limit=10&seed=seed-empty`, {
+      headers: authHeaders(emptyCommUser._id),
+    });
+    assert.equal(emptyBestRes.status, 200);
+    const emptyBest = await emptyBestRes.json();
+    assert.equal(emptyBest.data.length, 4);
+    assert.ok(emptyBest.data.every((p) => p.isRecommended === true));
+
+    // Malformed cursor on ranked feed returns 400
+    const badRankedCursor = await fetch(`${baseUrl}/api/feed?sort=best&cursor=invalid-token`);
+    assert.equal(badRankedCursor.status, 400);
+  });
+
+  it('GET /api/posts?sort=popular ranks by popularity rather than date and changes dynamically across seeds', async () => {
+    const orders = new Set();
+    let sawNonChronologicalOrder = false;
+    const chronologicalIds = [
+      String(posts[3]._id),
+      String(posts[2]._id),
+      String(posts[1]._id),
+      String(posts[0]._id),
+    ];
+
+    for (let i = 0; i < 12; i += 1) {
+      const res = await fetch(`${baseUrl}/api/posts?sort=popular&limit=10&seed=pop-seed-${i}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      const body = await res.json();
+      const ids = body.data.map((p) => p._id);
+      assert.equal(ids.length, 4);
+      orders.add(ids.join(','));
+      if (ids.join(',') !== chronologicalIds.join(',')) {
+        sawNonChronologicalOrder = true;
+      }
+      // Highest-score post (101) should outrank lowest-score newest post (9)
+      assert.ok(ids.indexOf(String(posts[0]._id)) < ids.indexOf(String(posts[3]._id)));
+    }
+
+    assert.equal(sawNonChronologicalOrder, true);
+    assert.ok(orders.size > 1, 'Expected popular feed order to vary dynamically across seeds');
+
+    // Pagination sweep on sort=popular has no duplicates or skipped posts
+    const paged = [];
+    let cursor = null;
+    do {
+      const qs = new URLSearchParams({ sort: 'popular', limit: '2', seed: 'pop-page-seed' });
+      if (cursor) qs.set('cursor', cursor);
+      const res = await fetch(`${baseUrl}/api/posts?${qs.toString()}`);
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      paged.push(...body.data.map((p) => p._id));
+      cursor = body.pagination.nextCursor;
+    } while (cursor);
+
+    assert.equal(paged.length, 4);
+    assert.equal(new Set(paged).size, 4);
+  });
 });

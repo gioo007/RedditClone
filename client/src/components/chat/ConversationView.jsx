@@ -15,6 +15,7 @@ import { useHive } from '../../context/HiveContext.jsx';
 import { dayLabel, startsNewDay } from '../../utils/chatDays.js';
 import { chatImageCache, imageKey, imageSrc } from '../../utils/chatImage.js';
 import {
+  applyOptimisticReaction,
   applyReceipts,
   markDeleted,
   mergeLatestPage,
@@ -65,8 +66,17 @@ export default function ConversationView({ conversationId }) {
   const [typists, setTypists] = useState({});
   const [showMembers, setShowMembers] = useState(false);
   const [infoFor, setInfoFor] = useState(null);
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [highlightedId, setHighlightedId] = useState(null);
   const typingTimersRef = useRef(new Map());
   const steppingOutRef = useRef(false);
+  const highlightTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(highlightTimerRef.current), []);
+  useEffect(() => {
+    setReplyingTo(null);
+    setHighlightedId(null);
+  }, [conversationId]);
 
   const typingNotifier = useMemo(
     () => createTypingNotifier({ send: (typing) => sendTyping(conversationId, typing) }),
@@ -210,6 +220,7 @@ export default function ConversationView({ conversationId }) {
   useChatEvent('chat:message-deleted', (payload) => {
     if (payload?.conversationId !== conversationId) return;
     setMessages((prev) => markDeleted(prev, payload.messageId));
+    setReplyingTo((current) => (current?._id === payload.messageId ? null : current));
   });
 
   useChatEvent('chat:conversation', (payload) => {
@@ -281,14 +292,58 @@ export default function ConversationView({ conversationId }) {
     try {
       await api.chat.deleteMessage(conversationId, message._id);
       setMessages((prev) => markDeleted(prev, message._id));
+      setReplyingTo((current) => (current?._id === message._id ? null : current));
     } catch {
       pushToast('Couldn’t delete the message. Please try again.', 'danger');
     }
   }
 
-  async function deliver(text, clientId, picture = null) {
+  async function reactToMessage(message, emoji) {
+    const previous = messagesRef.current;
+    setMessages((prev) => applyOptimisticReaction(prev, message._id, meId, emoji));
+    try {
+      const res = await api.chat.react(conversationId, message._id, emoji);
+      if (res?.data?.message) {
+        setMessages((prev) => mergeMessages(prev, [res.data.message]));
+      }
+    } catch (err) {
+      setMessages(previous);
+      pushToast(
+        err?.statusCode === 429
+          ? 'You are reacting too fast. Wait a moment.'
+          : 'Couldn’t update your reaction. Please try again.',
+        'danger'
+      );
+    }
+  }
+
+  function jumpToMessage(targetId) {
+    if (!targetId) return;
+    const node = document.getElementById(`msg-${targetId}`);
+    if (!node) {
+      pushToast('Original message is further up — scroll up to load older messages');
+      return;
+    }
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedId(targetId);
+    clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedId((current) => (current === targetId ? null : current));
+    }, 1800);
+  }
+
+  async function deliver(text, clientId, picture = null, replyTarget = null) {
     typingNotifier.stop();
     const tempId = `tmp-${clientId}`;
+    const replySnapshot = replyTarget
+      ? {
+          _id: replyTarget._id,
+          sender: replyTarget.sender,
+          body: replyTarget.deleted ? '' : replyTarget.body || '',
+          image: Boolean(replyTarget.image) && !replyTarget.deleted,
+          deleted: Boolean(replyTarget.deleted),
+        }
+      : null;
     const optimistic = {
       _id: tempId,
       clientId,
@@ -297,6 +352,8 @@ export default function ConversationView({ conversationId }) {
       body: text,
       image: picture && { width: picture.width, height: picture.height },
       picture,
+      replyTo: replySnapshot,
+      reactions: [],
       createdAt: new Date().toISOString(),
       pending: true,
     };
@@ -312,6 +369,7 @@ export default function ConversationView({ conversationId }) {
       const res = await api.chat.send(conversationId, {
         body: text,
         clientId,
+        ...(replyTarget?._id ? { replyTo: replyTarget._id } : {}),
         ...(picture && {
           image: { data: picture.data, width: picture.width, height: picture.height },
         }),
@@ -377,12 +435,27 @@ export default function ConversationView({ conversationId }) {
   const typingNames = Object.values(typists).map((username) => username || other.username);
   const canSend = conversation?.status === 'accepted';
 
+  function replyAuthorFor(senderId, { composer = false } = {}) {
+    if (!senderId) return composer ? 'message' : 'Message';
+    if (String(senderId) === meId) return composer ? 'yourself' : 'You';
+    if (group) {
+      const member = conversation?.members?.find((m) => String(m?._id) === String(senderId));
+      if (member?.username) return `u/${member.username}`;
+      const fromMsg = messages.find(
+        (m) => String(m.sender) === String(senderId) && m.senderUser?.username
+      );
+      if (fromMsg?.senderUser?.username) return `u/${fromMsg.senderUser.username}`;
+      return composer ? 'member' : 'Member';
+    }
+    return other.username ? `u/${other.username}` : composer ? 'message' : 'Message';
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-3 border-b border-hive-border px-3 py-2.5">
         <Link
           to="/chat"
-          className="rounded-full px-2 py-1 text-sm font-bold text-hive-secondary hover:bg-hive-recessed md:hidden"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-base font-bold text-hive-secondary transition active:scale-95 hover:bg-hive-recessed md:hidden"
           aria-label="Back to chats"
         >
           ←
@@ -430,7 +503,7 @@ export default function ConversationView({ conversationId }) {
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-4"
+        className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3 py-4"
       >
         {olderCursor && (
           <div className="text-center">
@@ -467,10 +540,20 @@ export default function ConversationView({ conversationId }) {
                   ? message.senderUser?.username
                   : ''
               }
-              onRetry={(failed) => deliver(failed.body, failed.clientId, failed.picture)}
+              meId={meId}
+              otherUsername={other.username}
+              replyAuthorLabel={message.replyTo ? replyAuthorFor(message.replyTo.sender) : ''}
+              canInteract={canSend}
+              highlighted={highlightedId === message._id}
+              onRetry={(failed) =>
+                deliver(failed.body, failed.clientId, failed.picture, failed.replyTo)
+              }
               onInfo={setInfoFor}
               onEdit={editMessage}
               onDelete={deleteMessage}
+              onReply={setReplyingTo}
+              onReact={reactToMessage}
+              onJumpToMessage={jumpToMessage}
             />
           </Fragment>
         ))}
@@ -483,8 +566,15 @@ export default function ConversationView({ conversationId }) {
       <MessageComposer
         disabled={!canSend}
         allowImages
+        replyingTo={replyingTo}
+        replyAuthorLabel={
+          replyingTo ? replyAuthorFor(replyingTo.sender, { composer: true }) : ''
+        }
+        onCancelReply={() => setReplyingTo(null)}
         onSend={(text, picture) => {
-          deliver(text, newClientId(), picture);
+          const target = replyingTo;
+          setReplyingTo(null);
+          deliver(text, newClientId(), picture, target);
         }}
         onTyping={(hasText) => (hasText ? typingNotifier.typed() : typingNotifier.stop())}
         placeholder={canSend ? `Message ${title}` : 'You can send messages once accepted'}

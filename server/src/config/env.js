@@ -37,14 +37,24 @@ export const env = {
   jwtAudience: process.env.JWT_AUDIENCE || 'reddit-clone-client',
   refreshTokenCookieName: 'reddit_clone_refresh',
   aiApiKey: process.env.AI_API_KEY || '',
-
-  
-
-
   aiModel: process.env.AI_MODEL || 'gemini-3.5-flash-lite',
+  aiFallbackModels: (process.env.AI_FALLBACK_MODELS ?? 'gemini-3.6-flash')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean),
   clientUrl: clientOrigins[0],
   clientOrigins,
   // Optional. Set when more than one backend runs (Docker server-1/server-2) so chat
   // events reach users connected to the other server. Empty = single server, in memory.
   redisUrl: process.env.REDIS_URL || '',
+  smtpHost: process.env.SMTP_HOST || '',
+  smtpPort: Number(process.env.SMTP_PORT) || 587,
+  smtpSecure: String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
+  smtpUser: process.env.SMTP_USER || '',
+  smtpPass: process.env.SMTP_PASS || '',
+  mailFrom:
+    process.env.MAIL_FROM || process.env.SMTP_USER || 'HivePost <no-reply@hivepost.local>',
+  googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+  feedbackNotifyEmail: (process.env.FEEDBACK_NOTIFY_EMAIL || '').trim(),
+  feedbackWebhookUrl: (process.env.FEEDBACK_WEBHOOK_URL || '').trim(),
 };

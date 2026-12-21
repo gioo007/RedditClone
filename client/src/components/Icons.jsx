@@ -614,3 +614,21 @@ export function AlertCircleIcon({ className = 'h-4 w-4' }) {
     </svg>
   );
 }
+
+export function FeedbackIcon({ className = 'h-4 w-4' }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      <path d="M12 7v4M12 14h.01" />
+    </svg>
+  );
+}
