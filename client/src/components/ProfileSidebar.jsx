@@ -1,4 +1,5 @@
 import Avatar from './Avatar.jsx';
+import { resolveImageUrl } from '../utils/imageUpload.js';
 import { formatDate } from '../utils/time.js';
 
 export default function ProfileSidebar({ profile, isOwn, onEdit }) {
@@ -8,7 +9,11 @@ export default function ProfileSidebar({ profile, isOwn, onEdit }) {
     <div className="overflow-hidden rounded border border-reddit-border bg-reddit-surface">
       <div
         className="h-20 bg-reddit-blue bg-cover bg-center"
-        style={profile.bannerUrl ? { backgroundImage: `url(${profile.bannerUrl})` } : undefined}
+        style={
+          profile.bannerUrl
+            ? { backgroundImage: `url(${JSON.stringify(resolveImageUrl(profile.bannerUrl))})` }
+            : undefined
+        }
       />
       <div className="px-4 pb-4">
         <div className="-mt-8 mb-2 w-fit rounded-full border-4 border-reddit-surface">

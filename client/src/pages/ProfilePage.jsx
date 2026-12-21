@@ -4,23 +4,33 @@ import { socialService } from '../api/socialService.js';
 import HexAvatar from '../components/HexAvatar.jsx';
 import {
   AlertCircleIcon,
+  CameraIcon,
   ChatIcon,
   ClockIcon,
   CommentIcon,
   SettingsIcon,
   TrophyIcon,
 } from '../components/Icons.jsx';
+import ImageDropOverlay from '../components/ImageDropOverlay.jsx';
+import ImageFileButton from '../components/ImageFileButton.jsx';
 import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
 import Markdown from '../components/Markdown.jsx';
+import PastedPhotoDialog from '../components/PastedPhotoDialog.jsx';
+import PhotoStatus from '../components/PhotoStatus.jsx';
 import PostCard from '../components/PostCard.jsx';
+import ProfileBanner from '../components/ProfileBanner.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useChat } from '../context/ChatContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
 import { useCursorPagination } from '../hooks/useCursorPagination.js';
+import { useProfilePhotos } from '../hooks/useProfilePhotos.js';
 import { useSavedPosts } from '../hooks/useSavedPosts.js';
 import { formatCompact, formatJoinDate, formatTimeAgo } from '../utils/formatters.js';
 import { applyPostMutationToList } from '../utils/hiveHelpers.js';
+
+const CAMERA_CLASS =
+  'absolute flex items-center justify-center rounded-full border border-hive-border bg-hive-surface text-hive-ink shadow-hive transition active:scale-95 hover:border-hive-honey hover:text-hive-honey disabled:opacity-50';
 
 export default function ProfilePage() {
   const { username } = useParams();
@@ -36,6 +46,7 @@ export default function ProfilePage() {
     activeUser.username.toLowerCase() === targetUsername.toLowerCase()
   );
 
+  const photos = useProfilePhotos({ enabled: isOwnProfile });
   const [profile, setProfile] = useState(isOwnProfile ? activeUser : null);
   const [profileLoading, setProfileLoading] = useState(Boolean(targetUsername));
   const [profileError, setProfileError] = useState(null);
@@ -235,35 +246,69 @@ export default function ProfilePage() {
     <main className="mx-auto max-w-4xl space-y-5">
       {/* Profile Header Card */}
       <section className="overflow-hidden rounded-2xl border border-hive-border bg-hive-surface shadow-hive">
-        <div
-          className="honeycomb-bg h-32 bg-gradient-to-r from-[#FFC933]/40 via-[#F59E0B]/30 to-[#E07A00]/25 bg-cover bg-center sm:h-40"
-          style={profile.bannerUrl ? { backgroundImage: `url(${profile.bannerUrl})` } : undefined}
-        />
+        <ProfileBanner url={profile.bannerUrl} className="h-32 sm:h-40">
+          {isOwnProfile && (
+            <ImageFileButton
+              onFile={photos.banner.pick}
+              disabled={photos.banner.busy}
+              aria-label="Change background"
+              title="Change background"
+              className={`${CAMERA_CLASS} right-3 top-3 h-9 w-9`}
+            >
+              <CameraIcon className="h-4 w-4" />
+            </ImageFileButton>
+          )}
+        </ProfileBanner>
 
         <div className="px-4 pb-4 sm:px-6 sm:pb-5">
-          <div className="-mt-8 flex flex-col gap-3 sm:-mt-10 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
-            <div className="flex min-w-0 items-end gap-3 sm:gap-4">
-              <div className="shrink-0 rounded-2xl bg-hive-surface p-1.5 shadow-hive">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+            <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+              <div className="relative -mt-8 shrink-0 rounded-2xl bg-hive-surface p-1.5 shadow-hive sm:-mt-10">
                 <HexAvatar
                   name={profile.displayName || profile.username}
                   src={profile.avatarUrl}
                   size="xl"
                 />
+                {isOwnProfile && (
+                  <ImageFileButton
+                    onFile={photos.avatar.pick}
+                    disabled={photos.avatar.busy}
+                    aria-label="Change profile photo"
+                    title="Change profile photo"
+                    className={`${CAMERA_CLASS} -bottom-1 -right-1 h-8 w-8`}
+                  >
+                    <CameraIcon className="h-3.5 w-3.5" />
+                  </ImageFileButton>
+                )}
               </div>
-              <div className="min-w-0 pb-1">
+              <div className="min-w-0 pt-2.5">
                 <h1 className="truncate text-xl font-extrabold tracking-tight text-hive-ink sm:text-2xl">
                   {profile.displayName || profile.username}
                 </h1>
                 <p className="text-xs font-semibold text-hive-muted">
                   u/{profile.username} · Member since {formatJoinDate(profile.createdAt)}
                 </p>
+                {profile.bio ? (
+                  <p className="mt-1.5 max-w-[68ch] whitespace-pre-line break-words text-sm leading-relaxed text-hive-secondary">
+                    {profile.bio}
+                  </p>
+                ) : (
+                  isOwnProfile && (
+                    <Link
+                      to="/settings?tab=profile"
+                      className="mt-1.5 inline-block text-sm font-semibold text-hive-honey hover:underline"
+                    >
+                      Add a bio
+                    </Link>
+                  )
+                )}
               </div>
             </div>
 
             {!isOwnProfile && isAuthenticated && chatEnabled && (
               <Link
                 to={`/chat/new/${encodeURIComponent(profile.username)}`}
-                className="inline-flex w-fit items-center gap-1.5 rounded-full bg-hive-honey px-4 py-2 text-xs font-bold text-[#FFFDF8] transition active:scale-95 hover:bg-hive-honeyHover dark:text-[#1F170E]"
+                className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full sm:mt-3 bg-hive-honey px-4 py-2 text-xs font-bold text-[#FFFDF8] transition active:scale-95 hover:bg-hive-honeyHover dark:text-[#1F170E]"
               >
                 <ChatIcon className="h-3.5 w-3.5" />
                 <span>Chat</span>
@@ -273,7 +318,7 @@ export default function ProfilePage() {
             {isOwnProfile && (
               <Link
                 to="/settings?tab=profile"
-                className="inline-flex w-fit items-center gap-1.5 rounded-full border border-hive-border bg-hive-surface px-4 py-2 text-xs font-bold text-hive-ink transition active:scale-95 hover:border-hive-honey hover:text-hive-honey"
+                className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full sm:mt-3 border border-hive-border bg-hive-surface px-4 py-2 text-xs font-bold text-hive-ink transition active:scale-95 hover:border-hive-honey hover:text-hive-honey"
               >
                 <SettingsIcon className="h-3.5 w-3.5" />
                 <span>Edit Profile</span>
@@ -281,10 +326,11 @@ export default function ProfilePage() {
             )}
           </div>
 
-          {profile.bio && (
-            <p className="mt-4 max-w-[68ch] text-sm leading-relaxed text-hive-secondary">
-              {profile.bio}
-            </p>
+          {isOwnProfile && (
+            <>
+              <PhotoStatus photo={photos.avatar} name="Profile photo" />
+              <PhotoStatus photo={photos.banner} name="Background" />
+            </>
           )}
 
           {/* Profile Stats */}
@@ -328,6 +374,9 @@ export default function ProfilePage() {
           </div>
         </div>
       </section>
+
+      <PastedPhotoDialog photos={photos} />
+      <ImageDropOverlay show={photos.dragging} />
 
       {/* Activity Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hive-border bg-hive-surface p-1.5">

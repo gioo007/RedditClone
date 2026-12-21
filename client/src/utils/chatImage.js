@@ -13,7 +13,7 @@ export function fitWithin(width, height, maxWidth, maxHeight = maxWidth) {
 }
 
 export function checkImageFile(file) {
-  if (!CHAT_IMAGE_TYPES.includes(file.type)) return 'You can only send JPG, PNG or WebP images.';
+  if (!CHAT_IMAGE_TYPES.includes(file.type)) return 'Only JPG, PNG or WebP images are supported.';
   if (file.size > MAX_SOURCE_BYTES) return 'This image is too large. Choose one under 25 MB.';
   return null;
 }
@@ -71,25 +71,25 @@ export function createImageCache(maxItems = 60) {
 
 export const chatImageCache = createImageCache();
 
-function encodeWith(bitmap) {
-  return ({ width, height, quality }) =>
-    new Promise((resolve, reject) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext('2d');
-      context.fillStyle = '#ffffff';
-      context.fillRect(0, 0, width, height);
-      context.drawImage(bitmap, 0, 0, width, height);
-      canvas.toBlob(
-        (blob) => (blob ? resolve(blob) : reject(new Error('The image could not be encoded'))),
-        'image/jpeg',
-        quality
-      );
-    });
+export function drawJpeg(bitmap, { width, height, quality, area }) {
+  const from = area || { x: 0, y: 0, width: bitmap.width, height: bitmap.height };
+  return new Promise((resolve, reject) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, width, height);
+    context.drawImage(bitmap, from.x, from.y, from.width, from.height, 0, 0, width, height);
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('The image could not be encoded'))),
+      'image/jpeg',
+      quality
+    );
+  });
 }
 
-function toBase64(blob) {
+export function toBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -104,7 +104,7 @@ export async function prepareChatImage(file) {
     const { blob, width, height } = await shrinkImage({
       width: bitmap.width,
       height: bitmap.height,
-      encode: encodeWith(bitmap),
+      encode: (options) => drawJpeg(bitmap, options),
     });
     return { mimeType: blob.type, data: await toBase64(blob), width, height };
   } finally {

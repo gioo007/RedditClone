@@ -1,4 +1,5 @@
 import { getHexPalette } from '../utils/formatters.js';
+import { resolveImageUrl } from '../utils/imageUpload.js';
 
 const SIZES = {
   xs: 'h-6 w-6 text-[10px]',
@@ -31,7 +32,7 @@ export default function HexAvatar({
       aria-hidden="true"
     >
       {src ? (
-        <img src={src} alt="" className="h-full w-full object-cover" />
+        <img src={resolveImageUrl(src)} alt="" className="h-full w-full object-cover" />
       ) : (
         <span>{initials}</span>
       )}

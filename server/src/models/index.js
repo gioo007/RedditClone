@@ -8,6 +8,7 @@ export { RefreshToken } from './RefreshToken.js';
 export { Conversation } from './Conversation.js';
 export { Message } from './Message.js';
 export { ChatImage } from './ChatImage.js';
+export { UploadedImage } from './UploadedImage.js';
 export { Notification } from './Notification.js';
 export { SavedPost } from './SavedPost.js';
 export { PasswordResetCode } from './PasswordResetCode.js';

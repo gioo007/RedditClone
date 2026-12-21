@@ -30,7 +30,8 @@ export const api = {
         method: 'POST',
         body: { resetToken, password },
       }),
-    requestChangePasswordCode: () => apiRequest('/auth/change-password/request', { method: 'POST' }),
+    requestChangePasswordCode: () =>
+      apiRequest('/auth/change-password/request', { method: 'POST' }),
     verifyChangePasswordCode: (code) =>
       apiRequest('/auth/change-password/verify', { method: 'POST', body: { code } }),
     confirmChangePassword: (resetToken, password) =>
@@ -42,6 +43,8 @@ export const api = {
   users: {
     getProfile: (username) => apiRequest(`/users/${encodeURIComponent(username)}`),
     updateMe: (payload) => apiRequest('/users/me', { method: 'PATCH', body: payload }),
+    setPhoto: (kind, data) => apiRequest(`/users/me/${kind}`, { method: 'PUT', body: { data } }),
+    removePhoto: (kind) => apiRequest(`/users/me/${kind}`, { method: 'DELETE' }),
     listSaved: (params) => apiRequest('/users/me/saved', { params }),
     listSavedIds: () => apiRequest('/users/me/saved/ids'),
     listPosts: (username, params) =>

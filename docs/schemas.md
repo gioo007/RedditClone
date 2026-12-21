@@ -175,6 +175,16 @@ The picture of a chat message, kept apart so message lists stay small.
 - **Indexes:** **Unique `{ message: 1 }`** (one image per message).
 - Saved and deleted in the same transaction as its message.
 
+### 1.13 `uploadedimages` (`server/src/models/UploadedImage.js`)
+
+Profile, background and post photos. `User.avatarUrl`, `User.bannerUrl` and `Post.imageUrl` hold their link, `/api/images/:id`; older records may hold an external URL.
+
+- **Fields:**
+  - `owner`: `ObjectId -> User` (required); `post`: `ObjectId -> Post | null` (`null` for a profile photo or background)
+  - `mimeType`: `'image/jpeg' | 'image/png' | 'image/webp'`; `data`: `Buffer` (at most 500 KB)
+- **Indexes:** `post`.
+- A replaced photo is deleted and the new one gets a new link. Deleting a post deletes its photo.
+
 ---
 
 ## 2. API / Wire Data Schemas (`docs/openapi.yaml`)

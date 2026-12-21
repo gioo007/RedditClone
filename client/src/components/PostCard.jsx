@@ -4,6 +4,7 @@ import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
 import { extractDomain, formatCompact, formatTimeAgo } from '../utils/formatters.js';
 import { isUserCommunityModerator } from '../utils/hiveHelpers.js';
+import { resolveImageUrl } from '../utils/imageUpload.js';
 import EditPostModal from './EditPostModal.jsx';
 import HexAvatar from './HexAvatar.jsx';
 import {
@@ -98,7 +99,9 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
         >
           <button
             type="button"
-            onClick={() => votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)}
+            onClick={() =>
+              votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)
+            }
             aria-label="Upvote post"
             aria-pressed={post.userVote === 1}
             className={`flex h-8 w-8 items-center justify-center rounded-lg transition active:scale-90 ${
@@ -215,7 +218,7 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
               className="mt-2.5 block overflow-hidden rounded-xl border border-hive-border"
             >
               <img
-                src={post.imageUrl}
+                src={resolveImageUrl(post.imageUrl)}
                 alt={post.title}
                 className="max-h-96 w-full object-cover transition duration-200 group-hover:scale-[1.01]"
               />

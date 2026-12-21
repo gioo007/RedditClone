@@ -7,8 +7,6 @@ export default function EditProfileModal({ profile, onClose, onSaved }) {
   const [form, setForm] = useState({
     displayName: profile.displayName || '',
     bio: profile.bio || '',
-    avatarUrl: profile.avatarUrl || '',
-    bannerUrl: profile.bannerUrl || '',
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -65,24 +63,6 @@ export default function EditProfileModal({ profile, onClose, onSaved }) {
             maxLength={500}
             rows={4}
             className="input resize-none"
-          />
-        </Field>
-
-        <Field label="Avatar image URL">
-          <input
-            value={form.avatarUrl}
-            onChange={set('avatarUrl')}
-            placeholder="https://..."
-            className="input"
-          />
-        </Field>
-
-        <Field label="Banner image URL">
-          <input
-            value={form.bannerUrl}
-            onChange={set('bannerUrl')}
-            placeholder="https://..."
-            className="input"
           />
         </Field>
 

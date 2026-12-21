@@ -51,7 +51,7 @@
 
 ### 💬 Real-Time Direct & Group Messaging, Notifications & Search History
 - **Multi-Server Socket.IO + Redis Chat**: Live 1-on-1 DMs and **Group Chats** (create groups, rename, invite/remove members, leave group, group invites inbox, per-member seen receipts) synchronized across API replicas via `@socket.io/redis-adapter`.
-- **Rich Chat Experience**: Chat request & group invite inbox (accept/ignore), image attachments (`ChatImage`), quoted **Replies** with jump-to-message highlighting, **Reactions** (`❤️ 😂 😮 😢 🙏 👍 🔥`, 1 emoji per user per message), message editing & deletion, sent/delivered/seen receipts & message info dialog, typing indicators, day separators, and subtle sound alerts.
+- **Rich Chat Experience**: Chat request & group invite inbox (accept/ignore), image attachments (`ChatImage`, chosen, dragged in or pasted with Ctrl+V), quoted **Replies** with jump-to-message highlighting, **Reactions** (`❤️ 😂 😮 😢 🙏 👍 🔥`, 1 emoji per user per message), message editing & deletion, sent/delivered/seen receipts & message info dialog, typing indicators, day separators, and subtle sound alerts.
 - **Live Notifications, Global Search & Search History**: Real-time notifications for replies, upvotes, and `@mentions` with per-category preferences; instant navbar search, per-user **Search History** (recent searches dropdown, individual delete, clear all), and full paginated search across hives, users, and posts.
 
 ### 📱 Mobile-Native Polish & Global Feedback
@@ -128,7 +128,7 @@ RedditClone/
 │   ├── src/
 │   │   ├── config/                  # env.js (parsed origins, AI, SMTP, Google, feedback), db.js
 │   │   ├── controllers/             # auth, users, community, feed, post, comment, vote, search, chat, notification, savedPost, feedback, health
-│   │   ├── models/                  # 16 Mongoose models (User, Community, Membership, Post, Comment, Vote, Conversation, Message, ChatImage, Notification, SavedPost, SearchHistory, RefreshToken, PasswordResetCode, PendingSignup, Feedback)
+│   │   ├── models/                  # 17 Mongoose models (User, Community, Membership, Post, Comment, Vote, Conversation, Message, ChatImage, UploadedImage, Notification, SavedPost, SearchHistory, RefreshToken, PasswordResetCode, PendingSignup, Feedback)
 │   │   ├── realtime/                # socket.js (JWT handshake, user rooms, typing relay, Redis adapter)
 │   │   ├── routes/                  # Modular Express routers mounted under /api
 │   │   ├── schemas/                 # Zod schemas, validators, and middleware (auth, validate, rateLimit, error, attachUserVotes)
@@ -162,6 +162,7 @@ RedditClone/
 | `RefreshToken` | Rotating refresh token families | Hashed token lookup, TTL `expiresAt`, `familyId` |
 | `PasswordResetCode` / `PendingSignup` | 6-digit email verification for signup, forgot & change password | HMAC-SHA256 `codeHash`, 3-attempt lockout, 15m TTL |
 | `Conversation` / `Message` / `ChatImage` | DMs, group chats, invites/requests, replies, reactions, receipts, binary chat photos | Unique `pairKey`, unique `(sender, clientId)` idempotency |
+| `UploadedImage` | Profile and post photos, served from `/api/images/:id` | Indexed by `post`; replaced photos are deleted |
 | `Notification` | Replies, upvotes, and `@mentions` | `(recipient, createdAt)`, unread filtering |
 | `SavedPost` | User post bookmarks | Unique `(user, post)` |
 | `SearchHistory` | Per-user recent search queries | `(user, createdAt)` |

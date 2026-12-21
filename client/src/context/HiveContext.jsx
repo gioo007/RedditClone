@@ -440,14 +440,8 @@ export function HiveProvider({ children }) {
     [isAuthenticated, emitCommunityEvent, pushToast]
   );
 
-  const updateCurrentProfile = useCallback(
-    async (payload) => {
-      if (!isAuthenticated) {
-        pushToast('Sign in to update your profile', 'danger');
-        throw new Error('Sign in to update your profile');
-      }
-      const res = await socialService.updateMe(payload);
-      const updated = res.data;
+  const applyProfile = useCallback(
+    (updated) => {
       setUser((prev) => ({ ...prev, ...updated }));
       emitPostEvent({
         type: 'authorUpdated',
@@ -455,10 +449,34 @@ export function HiveProvider({ children }) {
         displayName: updated.displayName,
         avatarUrl: updated.avatarUrl,
       });
-      pushToast('Profile updated');
-      return updated;
     },
-    [isAuthenticated, setUser, emitPostEvent, pushToast]
+    [setUser, emitPostEvent]
+  );
+
+  const updateProfilePhoto = useCallback(
+    async (kind, picture) => {
+      const res = picture
+        ? await socialService.setProfilePhoto(kind, picture.data)
+        : await socialService.removeProfilePhoto(kind);
+      applyProfile(res.data);
+      const label = kind === 'banner' ? 'Background' : 'Profile photo';
+      pushToast(`${label} ${picture ? 'updated' : 'removed'}`);
+    },
+    [applyProfile, pushToast]
+  );
+
+  const updateCurrentProfile = useCallback(
+    async (payload) => {
+      if (!isAuthenticated) {
+        pushToast('Sign in to update your profile', 'danger');
+        throw new Error('Sign in to update your profile');
+      }
+      const res = await socialService.updateMe(payload);
+      applyProfile(res.data);
+      pushToast('Profile updated');
+      return res.data;
+    },
+    [isAuthenticated, applyProfile, pushToast]
   );
 
   const updateNotificationPref = useCallback(
@@ -505,6 +523,7 @@ export function HiveProvider({ children }) {
       createCommunity,
       updateCommunity,
       updateCurrentProfile,
+      updateProfilePhoto,
       updateNotificationPref,
       pushToast,
       dismissToast,
@@ -534,6 +553,7 @@ export function HiveProvider({ children }) {
       createCommunity,
       updateCommunity,
       updateCurrentProfile,
+      updateProfilePhoto,
       updateNotificationPref,
       pushToast,
       dismissToast,

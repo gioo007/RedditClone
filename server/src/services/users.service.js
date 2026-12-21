@@ -5,6 +5,7 @@ import {
   encodeCursor,
   parsePaginationParams,
 } from '../utils/pagination.js';
+import { deleteImageAt, storeImage } from './image.service.js';
 // TODO(voting): getUserVotesMap is still the voting owner's in-memory stand-in
 import { getUserVotesMap } from './vote.service.js';
 
@@ -33,6 +34,31 @@ export async function updateProfile(userId, { notificationPrefs = {}, ...changes
   });
   if (!user) throw ApiError.notFound('User not found');
   return user.toJSON();
+}
+
+const PHOTO_FIELDS = { avatar: 'avatarUrl', banner: 'bannerUrl' };
+
+async function changePhoto(userId, field, url) {
+  const previous = await User.findByIdAndUpdate(userId, { [field]: url }, { new: false });
+  if (!previous) throw ApiError.notFound('User not found');
+  await deleteImageAt(previous[field], userId);
+  return { ...previous.toJSON(), [field]: url };
+}
+
+export async function setPhoto(userId, kind, data) {
+  const field = PHOTO_FIELDS[kind];
+  const url = await storeImage({ owner: userId, data });
+  try {
+    return await changePhoto(userId, field, url);
+  } catch (err) {
+    const inUse = await User.exists({ _id: userId, [field]: url });
+    if (!inUse) await deleteImageAt(url, userId);
+    throw err;
+  }
+}
+
+export async function removePhoto(userId, kind) {
+  return changePhoto(userId, PHOTO_FIELDS[kind], '');
 }
 
 // Shared by posts and comments: one page of a user's visible items

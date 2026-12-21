@@ -10,7 +10,7 @@ import {
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const createPostHandler = asyncHandler(async (req, res) => {
-  const { title, type, content, linkUrl, imageUrl } = req.body;
+  const { title, type, content, linkUrl, image } = req.body;
   const post = await createPost({
     communityName: req.params.name,
     authorId: req.user._id,
@@ -18,7 +18,7 @@ export const createPostHandler = asyncHandler(async (req, res) => {
     type,
     content,
     linkUrl,
-    imageUrl,
+    image,
   });
 
   res.status(201).json({
