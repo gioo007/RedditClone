@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import SearchHistory from './SearchHistory.jsx';
+import { searchHistoryApi } from '../api/searchHistoryApi.js';
 import { socialService } from '../api/socialService.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useChat } from '../context/ChatContext.jsx';
@@ -143,13 +145,22 @@ export default function Navbar({ onOpenMobileMenu }) {
   const matchedUsers = liveResults.users.slice(0, 3);
   const matchedPosts = liveResults.posts.slice(0, 3);
 
-  function handleSearchSubmit(event) {
-    event.preventDefault();
-    const cleaned = query.trim();
-    if (!cleaned) return;
-    setSearchFocused(false);
-    navigate(`/search?q=${encodeURIComponent(cleaned)}`);
+ function handleSearchSubmit(event) {
+  event.preventDefault();
+
+  const cleaned = query.trim();
+
+  if (!cleaned) return;
+
+  if (isAuthenticated) {
+    searchHistoryApi.save(cleaned).catch(() => {
+      console.error('Could not save search history');
+    });
   }
+
+  setSearchFocused(false);
+  navigate(`/search?q=${encodeURIComponent(cleaned)}`);
+}
 
   async function handleLogout() {
     setAccountOpen(false);
@@ -201,7 +212,10 @@ export default function Navbar({ onOpenMobileMenu }) {
                 onFocus={() => setSearchFocused(true)}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search hives, posts, and people…"
-                className="h-10 w-full rounded-full border border-hive-border bg-hive-recessed/70 pl-10 pr-16 text-sm text-hive-ink placeholder:text-hive-muted transition focus:border-hive-honey focus:bg-hive-elevated focus:outline-none"
+              className="h-10 w-full rounded-full border border-hive-border bg-hive-recessed py-2 pl-10 pr-16 text-sm text-hive-ink placeholder:text-hive-muted focus:border-hive-honey focus:bg-hive-elevated focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+
+          
+              
               />
               {query ? (
                 <button
@@ -222,6 +236,21 @@ export default function Navbar({ onOpenMobileMenu }) {
               )}
             </div>
           </form>
+          {searchFocused && !trimmed && isAuthenticated && (
+  <SearchHistory
+    key={activeUser?._id}
+    onSelect={(selectedQuery) => {
+      setQuery(selectedQuery);
+      setSearchFocused(false);
+
+      searchHistoryApi.save(selectedQuery).catch(() => {
+        console.error('Could not update search history');
+      });
+
+      navigate(`/search?q=${encodeURIComponent(selectedQuery)}`);
+    }}
+  />
+)}
 
           {searchFocused && trimmed && (
             <div className="absolute left-0 right-0 top-12 z-50 overflow-hidden rounded-2xl border border-hive-border bg-hive-elevated shadow-hivePop">
