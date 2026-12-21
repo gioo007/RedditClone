@@ -1,29 +1,33 @@
-# Deployment notes:
-# - This Compose project runs MongoDB, the API, and the Nginx-served frontend together.
-# - Compose gives services a private network: use "mongo" and "server" as container hostnames.
-# - Port mappings use HOST_PORT:CONTAINER_PORT. They publish access from outside that network.
-# - For a single-host deployment, persist/back up mongo_data and do not publish MongoDB
-#   publicly unless external database access is explicitly required.
-# - To host the frontend elsewhere, deploy only the API and MongoDB here (or host MongoDB
-#   separately); build the frontend with VITE_API_URL set to the API URL or add a proxy.
-# - With a managed MongoDB database, omit the mongo service and set MONGODB_URI on the API.
-# - For an external frontend, set CLIENT_URL to its exact origin; credentialed auth cookies
-#   may also require same-site hosting/proxying and production cookie configuration.
-# - Local fallback secrets and development settings below are not production credentials.
+x-server-common: &server-common # Shared settings reused by both server containers.
+  image: redditclone-server:latest # Tag the server image locally as redditclone-server:latest.
+  build: # Build the image from the repository Dockerfile if needed.
+    context: .
+    dockerfile: server/Dockerfile
+  restart: unless-stopped # Restart servers automatically unless they are explicitly stopped.
+  depends_on: # Do not start servers until MongoDB passes health checks.
+    mongo:
+      condition: service_healthy
+  environment: # Configure the server process and external defaults.
+    NODE_ENV: ${NODE_ENV:-development} # Use development mode unless overridden by an environment variable.
+    PORT: 5000 # Listen for application traffic on port 5000.
+    MONGODB_URI: mongodb://mongo:27017/reddit_clone?replicaSet=rs0 # Connect to MongoDB using the Docker replica set.
+    JWT_SECRET: ${JWT_SECRET:-dev-local-docker-jwt-secret-change-in-production-32b} # Override this secret outside local development.
+    JWT_ISSUER: ${JWT_ISSUER:-reddit-clone-api}
+    JWT_AUDIENCE: ${JWT_AUDIENCE:-reddit-clone-client}
+    AI_API_KEY: ${AI_API_KEY:-}
+    AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}
+    CLIENT_URL: ${CLIENT_URL:-http://localhost:5173}
+
 services:
   mongo:
-    image: mongo:7
-    restart: unless-stopped
-    # A single-member replica set supports this app's MongoDB transactions; it is not HA.
-    command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
-    # Host access for local tools; the API uses mongo:27017 over Compose's private network.
-    ports:
-      - '27017:27017'
-    # Named volume keeps DB files when the container is recreated.
-    volumes:
+    image: mongo:7 # Run MongoDB version 7.
+    restart: unless-stopped # Restart MongoDB automatically unless it is explicitly stopped.
+    command: ['mongod', '--replSet', 'rs0', '--bind_ip_all'] # Start MongoDB with the replica set required by the app.
+    ports: # Expose MongoDB only on the host loopback interface.
+      - '127.0.0.1:27017:27017'
+    volumes: # Persist MongoDB data across container recreation.
       - mongo_data:/data/db
-    # Initializes rs0 on first start and gates API startup on database readiness.
-    healthcheck:
+    healthcheck: # Verify MongoDB is reachable and initialize the replica set if needed.
       test:
         [
           'CMD',
@@ -32,50 +36,32 @@ services:
           '--eval',
           "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }",
         ]
-      interval: 5s
-      timeout: 5s
-      retries: 15
-      start_period: 5s
+      interval: 5s # Check MongoDB every 5 seconds.
+      timeout: 5s # Allow each health check 5 seconds to complete.
+      retries: 15 # Require 15 consecutive failures before marking it unhealthy.
+      start_period: 5s # Give MongoDB 5 seconds to start before retry failures count.
 
-  server:
-    build:
-      context: .
-      dockerfile: server/Dockerfile
-    restart: unless-stopped
-    # Wait for MongoDB readiness, not merely for its container to start.
-    depends_on:
-      mongo:
-        condition: service_healthy
-    # Host port 5000 forwards to the API's container listening port 5000.
-    ports:
-      - '5000:5000'
-    # Compose substitutes ${VAR:-fallback}; these values override Dockerfile defaults.
-    environment:
-      NODE_ENV: ${NODE_ENV:-development}
-      PORT: 5000
-      MONGODB_URI: mongodb://mongo:27017/reddit_clone?replicaSet=rs0
-      JWT_SECRET: ${JWT_SECRET:-dev-local-docker-jwt-secret-change-in-production-32b}
-      JWT_ISSUER: ${JWT_ISSUER:-reddit-clone-api}
-      JWT_AUDIENCE: ${JWT_AUDIENCE:-reddit-clone-client}
-      AI_API_KEY: ${AI_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}
-      CLIENT_URL: ${CLIENT_URL:-http://localhost:5173}
+  server-1:
+    <<: *server-common # Create the first server instance from shared settings.
+
+  server-2:
+    <<: *server-common # Create the second server instance from shared settings.
 
   client:
-    build:
-      context: .
-      dockerfile: client/Dockerfile
-      # Build args are embedded during Vite's build, not runtime container settings.
-      args:
-        VITE_API_URL: /api
+    build: # Build the browser app and Nginx reverse proxy.
+      context: . # Use the repository root as the build context.
+      dockerfile: client/Dockerfile # Build from the client-specific Dockerfile.
+      args: # Pass build-time variables into the browser bundle.
+        VITE_API_URL: /api # Route browser API calls through Nginx.
         VITE_USE_MOCKS: ${VITE_USE_MOCKS:-false}
-    restart: unless-stopped
-    # Nginx listens on container port 80; open the app on host port 5173.
+    restart: unless-stopped # Restart the client automatically unless it is explicitly stopped.
     depends_on:
-      server:
+      server-1:
         condition: service_healthy
-    ports:
-      - '5173:80'
+      server-2:
+        condition: service_healthy
+    ports: # Publish Nginx port 80 through a configurable host port.
+      - '${CLIENT_PORT:-5173}:80'
 
 volumes:
-  mongo_data:
+  mongo_data: # Named volume for persistent MongoDB storage.

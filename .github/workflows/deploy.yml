@@ -19,37 +19,52 @@ jobs:
     uses: ./.github/workflows/test.yml
 
   deploy:
-    name: Deploy
+    name: Deploy to EC2
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     environment: production
 
     steps:
-      - name: Trigger deploy webhook
+      - name: Validate deployment secrets
         shell: bash
         env:
-          # Configure these in GitHub: Settings -> Environments -> production -> Environment secrets
-          DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
-          # Optional: set if your webhook endpoint requires a Bearer token
-          DEPLOY_WEBHOOK_SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
         run: |
-          if [ -z "$DEPLOY_WEBHOOK_URL" ]; then
-            echo "::error::Missing required environment secret DEPLOY_WEBHOOK_URL in the 'production' GitHub Environment."
+          missing=()
+          [ -z "$EC2_HOST" ] && missing+=(EC2_HOST)
+          [ -z "$EC2_USER" ] && missing+=(EC2_USER)
+          [ -z "$EC2_SSH_KEY" ] && missing+=(EC2_SSH_KEY)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing required production environment secret(s): ${missing[*]}"
             exit 1
           fi
 
-          curl_args=(
-            --fail-with-body
-            --silent
-            --show-error
-            --connect-timeout 15
-            --max-time 60
-            --request POST
-          )
-
-          if [ -n "$DEPLOY_WEBHOOK_SECRET" ]; then
-            curl_args+=(--header "Authorization: Bearer $DEPLOY_WEBHOOK_SECRET")
-          fi
-
-          curl "${curl_args[@]}" "$DEPLOY_WEBHOOK_URL"
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script_stop: true
+          script: |
+            cd ~/RedditClone
+            git fetch origin main
+            git reset --hard origin/main
+            sudo docker compose up -d --build --remove-orphans
+            sudo docker image prune -f
+            CLIENT_PORT=$(grep -E '^CLIENT_PORT=' .env 2>/dev/null | tail -n1 | cut -d= -f2 | tr -d '\r' || true)
+            CLIENT_PORT=${CLIENT_PORT:-5173}
+            for i in $(seq 1 20); do
+              if curl -kfsS https://127.0.0.1/api/health > /dev/null 2>&1 || curl -fsS "http://127.0.0.1:${CLIENT_PORT}/api/health" > /dev/null 2>&1; then
+                echo "Health check passed"
+                exit 0
+              fi
+              sleep 2
+            done
+            sudo docker compose ps
+            sudo docker compose logs --tail=50 client server-1 server-2
+            echo "Health check failed"
+            exit 1
