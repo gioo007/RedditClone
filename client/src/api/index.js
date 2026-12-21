@@ -65,6 +65,29 @@ export const api = {
   search: {
     query: (params, options = {}) => apiRequest('/search', { params, ...options }),
   },
+  chat: {
+    listConversations: (params, options = {}) =>
+      apiRequest('/chat/conversations', { params, ...options }),
+    findWith: (username) => apiRequest(`/chat/conversations/with/${encodeURIComponent(username)}`),
+    getConversation: (id) => apiRequest(`/chat/conversations/${id}`),
+    listMessages: (id, params, options = {}) =>
+      apiRequest(`/chat/conversations/${id}/messages`, { params, ...options }),
+    start: (payload) => apiRequest('/chat/conversations', { method: 'POST', body: payload }),
+    send: (id, payload) =>
+      apiRequest(`/chat/conversations/${id}/messages`, { method: 'POST', body: payload }),
+    messageInfo: (id, messageId) => apiRequest(`/chat/conversations/${id}/messages/${messageId}`),
+    editMessage: (id, messageId, body) =>
+      apiRequest(`/chat/conversations/${id}/messages/${messageId}`, {
+        method: 'PATCH',
+        body: { body },
+      }),
+    deleteMessage: (id, messageId) =>
+      apiRequest(`/chat/conversations/${id}/messages/${messageId}`, { method: 'DELETE' }),
+    accept: (id) => apiRequest(`/chat/conversations/${id}/accept`, { method: 'POST' }),
+    ignore: (id) => apiRequest(`/chat/conversations/${id}/ignore`, { method: 'POST' }),
+    markRead: (id) => apiRequest(`/chat/conversations/${id}/read`, { method: 'POST' }),
+    unread: () => apiRequest('/chat/unread'),
+  },
 };
 
 export default api;

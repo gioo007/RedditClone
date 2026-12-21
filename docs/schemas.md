@@ -102,6 +102,27 @@ Polymorphic vote records enforcing the concurrency-critical one-vote-per-user ru
   - `value`: `1 | -1` (required; submitting `0` to the API deletes the `Vote` document and applies `-oldValue` via `$inc`)
 - **Indexes:** **Unique compound `{ user: 1, targetType: 1, targetId: 1 }`**; lookup `{ targetType: 1, targetId: 1 }`.
 
+### 1.7 `conversations` (`server/src/models/Conversation.js`)
+
+One-to-one chat between two users, including chat requests.
+
+- **Fields:**
+  - `participants`: `[ObjectId -> User]` (exactly 2, stored sorted)
+  - `pairKey`: `"<smallerId>:<largerId>"` (one conversation per pair of users)
+  - `requestedBy`: `ObjectId -> User` (who sent the first message)
+  - `status`: `'pending' | 'accepted' | 'ignored'` (an ignored request still looks pending to its requester)
+  - `lastMessage`: `{ body, sender, createdAt }` (list preview); `lastMessageAt`: `Date` (sort key)
+  - `unreadCounts`: `Map<userId, Number>`
+- **Indexes:** **Unique `{ pairKey: 1 }`** (safe under simultaneous "start chat"); `{ participants: 1, lastMessageAt: -1, _id: -1 }`.
+
+### 1.8 `messages` (`server/src/models/Message.js`)
+
+- **Fields:**
+  - `conversation`: `ObjectId -> Conversation`; `sender`: `ObjectId -> User`
+  - `body`: `String` (trimmed, 1-2000 characters, plain text)
+  - `clientId`: `String` (idempotency key created by the client once per message and reused on retries)
+- **Indexes:** `{ conversation: 1, createdAt: -1, _id: -1 }`; **unique `{ sender: 1, clientId: 1 }`** (a double-click or retry stores one message).
+
 ---
 
 ## 2. API / Wire Data Schemas (`docs/openapi.yaml`)

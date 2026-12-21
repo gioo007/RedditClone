@@ -18,14 +18,17 @@
     "test:voting": "cross-env NODE_ENV=test node --test --test-concurrency=1 tests/Vote.concurrency.test.js tests/Vote.api.test.js"
   },
   "dependencies": {
+    "@socket.io/redis-adapter": "^8.3.0",
     "argon2": "^0.41.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "helmet": "^8.0.0",
+    "ioredis": "^5.11.1",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.10.1",
     "morgan": "^1.10.0",
+    "socket.io": "^4.8.4",
     "swagger-ui-express": "^5.0.1",
     "yaml": "^2.7.0",
     "zod": "^4.6.7"
@@ -36,6 +39,7 @@
     "eslint": "^9.19.0",
     "globals": "^15.14.0",
     "mongodb-memory-server": "^11.4.0",
-    "prettier": "^3.4.2"
+    "prettier": "^3.4.2",
+    "socket.io-client": "^4.8.4"
   }
 }
