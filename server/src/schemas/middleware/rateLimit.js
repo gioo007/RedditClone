@@ -126,3 +126,15 @@ export const aiSummaryRateLimiter = createUserRateLimiter({
   max: 10,
   message: 'AI summary rate limit exceeded. Please try again later.',
 });
+
+export const passwordCodeRequestRateLimiter = createUserRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: 'Too many verification code requests. Please wait a few minutes.',
+});
+
+export const passwordCodeVerifyRateLimiter = createUserRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many verification attempts. Please wait a few minutes.',
+});

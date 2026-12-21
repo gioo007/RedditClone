@@ -84,14 +84,40 @@ export function AuthProvider({ children }) {
   }, []);
 
   const register = useCallback(async (payload) => {
+    const res = await api.auth.register(payload);
+    if (res?.data?.verificationRequired) {
+      return res.data;
+    }
     authRequestId.current += 1;
     setIsLoading(false);
-    const res = await api.auth.register(payload);
     setAccessToken(res.data.token);
     setToken(res.data.token);
     setUser(res.data.user);
     setAuthError(null);
     return res.data.user;
+  }, []);
+
+  const verifyRegister = useCallback(async ({ email, code }) => {
+    authRequestId.current += 1;
+    setIsLoading(false);
+    const res = await api.auth.verifyRegister(email, code);
+    setAccessToken(res.data.token);
+    setToken(res.data.token);
+    setUser(res.data.user);
+    setAuthError(null);
+    return res.data.user;
+  }, []);
+
+  const applySession = useCallback((data) => {
+    if (!data?.token) return;
+    authRequestId.current += 1;
+    setIsLoading(false);
+    setAccessToken(data.token);
+    setToken(data.token);
+    if (data.user) {
+      setUser(data.user);
+    }
+    setAuthError(null);
   }, []);
 
   const logout = useCallback(async () => {
@@ -117,11 +143,24 @@ export function AuthProvider({ children }) {
       sessionExpiredCount,
       isAuthenticated: Boolean(token),
       setUser,
+      applySession,
       login,
       register,
+      verifyRegister,
       logout,
     }),
-    [user, token, isLoading, authError, sessionExpiredCount, login, register, logout]
+    [
+      user,
+      token,
+      isLoading,
+      authError,
+      sessionExpiredCount,
+      applySession,
+      login,
+      register,
+      verifyRegister,
+      logout,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

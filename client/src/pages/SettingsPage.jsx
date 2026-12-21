@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import api from '../api/index.js';
 import HexAvatar from '../components/HexAvatar.jsx';
 import {
   BellIcon,
@@ -54,7 +55,7 @@ const SETTINGS_TABS = [
 export default function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { logout, applySession } = useAuth();
   const { activeUser, isAuthenticated, updateCurrentProfile, updateNotificationPref, pushToast } =
     useHive();
   const { prefs, updatePrefs, updateSoundPref, updatePrivacyPref, resetPrefs } = usePreferences();
@@ -78,6 +79,99 @@ export default function SettingsPage() {
   const [avatarUrl, setAvatarUrl] = useState(activeUser?.avatarUrl || '');
   const [bannerUrl, setBannerUrl] = useState(activeUser?.bannerUrl || '');
   const [savingProfile, setSavingProfile] = useState(false);
+
+  // Change password (6-digit email verification code flow)
+  const [pwStep, setPwStep] = useState('idle'); // 'idle' | 'code' | 'password'
+  const [pwMaskedEmail, setPwMaskedEmail] = useState('');
+  const [pwCode, setPwCode] = useState('');
+  const [pwResetToken, setPwResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwCooldown, setPwCooldown] = useState(0);
+
+  useEffect(() => {
+    if (pwCooldown <= 0) return undefined;
+    const timer = window.setTimeout(() => setPwCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [pwCooldown]);
+
+  function resetPasswordFlow() {
+    setPwStep('idle');
+    setPwCode('');
+    setPwResetToken('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setPwError('');
+  }
+
+  async function handleSendPasswordCode() {
+    setPwBusy(true);
+    setPwError('');
+    try {
+      const res = await api.auth.requestChangePasswordCode();
+      setPwMaskedEmail(res?.data?.maskedEmail || activeUser?.email || 'your email');
+      setPwStep('code');
+      setPwCooldown(30);
+      pushToast('Verification code sent to your email');
+    } catch (err) {
+      setPwError(err?.message || 'Could not send verification code right now.');
+    } finally {
+      setPwBusy(false);
+    }
+  }
+
+  async function handleVerifyPasswordCode(event) {
+    event.preventDefault();
+    const digits = pwCode.replace(/\D/g, '');
+    if (digits.length !== 6) {
+      setPwError('Enter the 6-digit verification code from your email.');
+      return;
+    }
+
+    setPwBusy(true);
+    setPwError('');
+    try {
+      const res = await api.auth.verifyChangePasswordCode(digits);
+      setPwResetToken(res.data.resetToken);
+      setPwStep('password');
+    } catch (err) {
+      setPwError(err?.message || 'Invalid or expired verification code.');
+    } finally {
+      setPwBusy(false);
+    }
+  }
+
+  async function handleConfirmPasswordChange(event) {
+    event.preventDefault();
+    const len = Array.from(newPassword).length;
+    if (len < 12) {
+      setPwError(`Enter ${12 - len} more characters for your new password.`);
+      return;
+    }
+    if (len > 128) {
+      setPwError('Use no more than 128 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPwError('Passwords do not match.');
+      return;
+    }
+
+    setPwBusy(true);
+    setPwError('');
+    try {
+      const res = await api.auth.confirmChangePassword(pwResetToken, newPassword);
+      applySession(res.data);
+      resetPasswordFlow();
+      pushToast('Password updated — other sessions have been signed out');
+    } catch (err) {
+      setPwError(err?.message || 'Could not update password. Please try again.');
+    } finally {
+      setPwBusy(false);
+    }
+  }
 
   useEffect(() => {
     setDisplayName(activeUser?.displayName || '');
@@ -345,67 +439,171 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="space-y-4 rounded-2xl border border-hive-border bg-hive-surface p-5 opacity-80 shadow-hive sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-extrabold text-hive-ink">Password & Security</h2>
-                    <p className="text-xs text-hive-muted">
-                      Self-service password updates are not yet available through the API.
+              <div className="space-y-4 rounded-2xl border border-hive-border bg-hive-surface p-5 shadow-hive sm:p-6">
+                <div>
+                  <h2 className="text-base font-extrabold text-hive-ink">Password & Security</h2>
+                  <p className="text-xs text-hive-muted">
+                    Verify your email with a 6-digit code before setting a new password.
+                  </p>
+                </div>
+
+                {!isAuthenticated || !activeUser ? (
+                  <p className="text-xs text-hive-muted">
+                    <Link to="/login" className="font-bold text-hive-honey hover:underline">
+                      Sign in
+                    </Link>{' '}
+                    to change your password, or use{' '}
+                    <Link
+                      to="/forgot-password"
+                      className="font-bold text-hive-honey hover:underline"
+                    >
+                      Forgot password
+                    </Link>{' '}
+                    if you&apos;re locked out.
+                  </p>
+                ) : pwStep === 'idle' ? (
+                  <div className="space-y-3">
+                    <p className="text-xs leading-relaxed text-hive-secondary">
+                      We&apos;ll send a 6-digit code to{' '}
+                      <span className="font-bold text-hive-ink">{activeUser.email}</span>. Once
+                      verified, you can choose your new password.
                     </p>
+                    {pwError && (
+                      <p role="alert" className="text-xs font-semibold text-red-600">
+                        {pwError}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={pwBusy}
+                      onClick={handleSendPasswordCode}
+                      className="rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover disabled:opacity-50 dark:text-[#1F170E]"
+                    >
+                      {pwBusy ? 'Sending code…' : 'Send 6-Digit Code'}
+                    </button>
                   </div>
-                  <span className="rounded-full bg-hive-recessed px-2.5 py-0.5 text-[11px] font-bold text-hive-muted">
-                    Coming soon
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div>
-                    <label htmlFor="cur-pw" className="text-xs font-bold text-hive-muted">
-                      Current Password
-                    </label>
-                    <input
-                      id="cur-pw"
-                      type="password"
-                      disabled
-                      placeholder="Unavailable"
-                      className="mt-1 h-10 w-full cursor-not-allowed rounded-xl border border-hive-border bg-hive-recessed/70 px-3 text-sm text-hive-muted"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="new-pw" className="text-xs font-bold text-hive-muted">
-                      New Password
-                    </label>
-                    <input
-                      id="new-pw"
-                      type="password"
-                      disabled
-                      placeholder="Unavailable"
-                      className="mt-1 h-10 w-full cursor-not-allowed rounded-xl border border-hive-border bg-hive-recessed/70 px-3 text-sm text-hive-muted"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="conf-pw" className="text-xs font-bold text-hive-muted">
-                      Confirm Password
-                    </label>
-                    <input
-                      id="conf-pw"
-                      type="password"
-                      disabled
-                      placeholder="Unavailable"
-                      className="mt-1 h-10 w-full cursor-not-allowed rounded-xl border border-hive-border bg-hive-recessed/70 px-3 text-sm text-hive-muted"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled
-                    className="cursor-not-allowed rounded-full bg-hive-recessed px-5 py-2 text-xs font-bold text-hive-muted"
-                  >
-                    Update Password (Unavailable)
-                  </button>
-                </div>
+                ) : pwStep === 'code' ? (
+                  <form onSubmit={handleVerifyPasswordCode} className="space-y-3">
+                    <p className="text-xs text-hive-secondary">
+                      Enter the 6-digit code sent to{' '}
+                      <span className="font-bold text-hive-ink">{pwMaskedEmail}</span>.
+                    </p>
+                    <div className="max-w-xs">
+                      <label htmlFor="settings-pw-code" className="text-xs font-bold text-hive-ink">
+                        Verification Code
+                      </label>
+                      <input
+                        id="settings-pw-code"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        autoFocus
+                        value={pwCode}
+                        onChange={(e) => {
+                          setPwCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                          setPwError('');
+                        }}
+                        placeholder="000000"
+                        className="mt-1 h-11 w-full rounded-xl border border-hive-border bg-hive-elevated px-3 text-center font-mono text-lg font-bold tracking-[0.4em] text-hive-ink focus:border-hive-honey focus:outline-none"
+                      />
+                    </div>
+                    {pwError && (
+                      <p role="alert" className="text-xs font-semibold text-red-600">
+                        {pwError}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={pwBusy || pwCode.length !== 6}
+                        className="rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover disabled:opacity-50 dark:text-[#1F170E]"
+                      >
+                        {pwBusy ? 'Verifying…' : 'Verify Code'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pwBusy || pwCooldown > 0}
+                        onClick={handleSendPasswordCode}
+                        className="rounded-full border border-hive-border px-4 py-2 text-xs font-bold text-hive-secondary hover:bg-hive-recessed disabled:opacity-50"
+                      >
+                        {pwCooldown > 0 ? `Resend in ${pwCooldown}s` : 'Resend Code'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetPasswordFlow}
+                        className="rounded-full px-3 py-2 text-xs font-bold text-hive-muted hover:text-hive-ink"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleConfirmPasswordChange} className="space-y-4">
+                    <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                      Code verified. Enter your new password below.
+                    </p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="new-pw" className="text-xs font-bold text-hive-ink">
+                          New Password
+                        </label>
+                        <input
+                          id="new-pw"
+                          type="password"
+                          autoComplete="new-password"
+                          maxLength={128}
+                          value={newPassword}
+                          onChange={(e) => {
+                            setNewPassword(e.target.value);
+                            setPwError('');
+                          }}
+                          placeholder="At least 12 characters"
+                          className="mt-1 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="conf-pw" className="text-xs font-bold text-hive-ink">
+                          Confirm New Password
+                        </label>
+                        <input
+                          id="conf-pw"
+                          type="password"
+                          autoComplete="new-password"
+                          maxLength={128}
+                          value={confirmNewPassword}
+                          onChange={(e) => {
+                            setConfirmNewPassword(e.target.value);
+                            setPwError('');
+                          }}
+                          placeholder="Repeat new password"
+                          className="mt-1 h-10 w-full rounded-xl border border-hive-border bg-hive-elevated px-3 text-sm text-hive-ink focus:border-hive-honey focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    {pwError && (
+                      <p role="alert" className="text-xs font-semibold text-red-600">
+                        {pwError}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={pwBusy}
+                        className="rounded-full bg-hive-honey px-5 py-2 text-xs font-bold text-[#FFFDF8] transition hover:bg-hive-honeyHover disabled:opacity-50 dark:text-[#1F170E]"
+                      >
+                        {pwBusy ? 'Updating…' : 'Update Password'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetPasswordFlow}
+                        className="rounded-full border border-hive-border px-4 py-2 text-xs font-bold text-hive-secondary hover:bg-hive-recessed"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             </div>
           )}

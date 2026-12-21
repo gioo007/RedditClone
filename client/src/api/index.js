@@ -8,10 +8,29 @@ export const api = {
   },
   auth: {
     register: (payload) => apiRequest('/auth/register', { method: 'POST', body: payload }),
+    verifyRegister: (email, code) =>
+      apiRequest('/auth/register/verify', { method: 'POST', body: { email, code } }),
     login: (payload) => apiRequest('/auth/login', { method: 'POST', body: payload }),
     refresh: () => apiRequest('/auth/refresh', { method: 'POST' }),
     me: () => apiRequest('/auth/me'),
     logout: () => apiRequest('/auth/logout', { method: 'POST' }),
+    forgotPassword: (email) =>
+      apiRequest('/auth/forgot-password', { method: 'POST', body: { email } }),
+    verifyForgotCode: (email, code) =>
+      apiRequest('/auth/forgot-password/verify', { method: 'POST', body: { email, code } }),
+    resetForgotPassword: (resetToken, password) =>
+      apiRequest('/auth/forgot-password/reset', {
+        method: 'POST',
+        body: { resetToken, password },
+      }),
+    requestChangePasswordCode: () => apiRequest('/auth/change-password/request', { method: 'POST' }),
+    verifyChangePasswordCode: (code) =>
+      apiRequest('/auth/change-password/verify', { method: 'POST', body: { code } }),
+    confirmChangePassword: (resetToken, password) =>
+      apiRequest('/auth/change-password/confirm', {
+        method: 'POST',
+        body: { resetToken, password },
+      }),
   },
   users: {
     getProfile: (username) => apiRequest(`/users/${encodeURIComponent(username)}`),

@@ -1,7 +1,24 @@
 import { Router } from 'express';
 import { requireAuth } from '../schemas/middleware/auth.js';
+import {
+  passwordCodeRequestRateLimiter,
+  passwordCodeVerifyRateLimiter,
+} from '../schemas/middleware/rateLimit.js';
 import { validate, z } from '../schemas/middleware/validate.js';
-import { login, logout, me, refresh, register } from '../controllers/auth.controller.js';
+import {
+  confirmChangePassword,
+  forgotPassword,
+  login,
+  logout,
+  me,
+  refresh,
+  register,
+  requestChangePassword,
+  resetForgotPassword,
+  verifyChangeCode,
+  verifyForgotCode,
+  verifyRegister,
+} from '../controllers/auth.controller.js';
 import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 
@@ -28,6 +45,20 @@ const loginSchema = z
   })
   .strict();
 
+const emailSchema = z.string().trim().email().max(254);
+const sixDigitCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{6}$/, 'Enter the 6-digit verification code');
+const resetTokenSchema = z.string().trim().min(10).max(2048);
+
+const forgotPasswordSchema = z.object({ email: emailSchema }).strict();
+const verifyForgotCodeSchema = z.object({ email: emailSchema, code: sixDigitCodeSchema }).strict();
+const resetPasswordSchema = z
+  .object({ resetToken: resetTokenSchema, password: passwordSchema })
+  .strict();
+const verifyChangeCodeSchema = z.object({ code: sixDigitCodeSchema }).strict();
+
 function requireTrustedOrigin(req, _res, next) {
   const origin = req.get('origin');
   if (!origin) return next();
@@ -40,10 +71,69 @@ function requireTrustedOrigin(req, _res, next) {
   return next(ApiError.forbidden('Origin is not allowed'));
 }
 
-router.post('/register', requireTrustedOrigin, validate({ body: registerSchema }), register);
+router.post(
+  '/register',
+  requireTrustedOrigin,
+  passwordCodeRequestRateLimiter,
+  validate({ body: registerSchema }),
+  register
+);
+router.post(
+  '/register/verify',
+  requireTrustedOrigin,
+  passwordCodeVerifyRateLimiter,
+  validate({ body: verifyForgotCodeSchema }),
+  verifyRegister
+);
 router.post('/login', requireTrustedOrigin, validate({ body: loginSchema }), login);
 router.post('/refresh', requireTrustedOrigin, refresh);
 router.post('/logout', requireTrustedOrigin, logout);
 router.get('/me', requireAuth, me);
+
+router.post(
+  '/forgot-password',
+  requireTrustedOrigin,
+  passwordCodeRequestRateLimiter,
+  validate({ body: forgotPasswordSchema }),
+  forgotPassword
+);
+router.post(
+  '/forgot-password/verify',
+  requireTrustedOrigin,
+  passwordCodeVerifyRateLimiter,
+  validate({ body: verifyForgotCodeSchema }),
+  verifyForgotCode
+);
+router.post(
+  '/forgot-password/reset',
+  requireTrustedOrigin,
+  passwordCodeVerifyRateLimiter,
+  validate({ body: resetPasswordSchema }),
+  resetForgotPassword
+);
+
+router.post(
+  '/change-password/request',
+  requireTrustedOrigin,
+  requireAuth,
+  passwordCodeRequestRateLimiter,
+  requestChangePassword
+);
+router.post(
+  '/change-password/verify',
+  requireTrustedOrigin,
+  requireAuth,
+  passwordCodeVerifyRateLimiter,
+  validate({ body: verifyChangeCodeSchema }),
+  verifyChangeCode
+);
+router.post(
+  '/change-password/confirm',
+  requireTrustedOrigin,
+  requireAuth,
+  passwordCodeVerifyRateLimiter,
+  validate({ body: resetPasswordSchema }),
+  confirmChangePassword
+);
 
 export default router;

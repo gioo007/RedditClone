@@ -28,6 +28,7 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.10.1",
     "morgan": "^1.10.0",
+    "nodemailer": "^10.6.10",
     "socket.io": "^4.8.4",
     "swagger-ui-express": "^5.0.1",
     "yaml": "^2.7.0",

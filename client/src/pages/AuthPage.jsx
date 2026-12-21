@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { HiveLogoMark } from '../components/Icons.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -163,7 +163,7 @@ function AuthField({
 
 export default function AuthPage({ mode }) {
   const isSignup = mode === 'signup';
-  const { login, register } = useAuth();
+  const { login, register, verifyRegister } = useAuth();
   const navigate = useNavigate();
   const [values, setValues] = useState({
     username: '',
@@ -172,12 +172,29 @@ export default function AuthPage({ mode }) {
     password: '',
     confirmPassword: '',
   });
+  const [signupVerify, setSignupVerify] = useState(null); // { email, maskedEmail }
+  const [signupCode, setSignupCode] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [fieldErrors, setFieldErrors] = useState({});
   const [errorMessage, setErrorMessage] = useState('');
   const [status, setStatus] = useState('idle');
   const successTone = useRef(null);
   const pageRef = useRef(null);
   const cardRef = useRef(null);
+
+  useEffect(() => {
+    setSignupVerify(null);
+    setSignupCode('');
+    setResendCooldown(0);
+    setFieldErrors({});
+    setErrorMessage('');
+  }, [isSignup]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = window.setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
 
   useLayoutEffect(() => {
     const page = pageRef.current;
@@ -215,7 +232,7 @@ export default function AuthPage({ mode }) {
       window.removeEventListener('resize', fitCard);
       window.visualViewport?.removeEventListener('resize', fitCard);
     };
-  }, [errorMessage, fieldErrors, isSignup, values.password]);
+  }, [errorMessage, fieldErrors, isSignup, signupVerify, values.password]);
 
   function updateField(event) {
     const { name, value } = event.target;
@@ -269,6 +286,18 @@ export default function AuthPage({ mode }) {
     return errors;
   }
 
+  async function finishSuccess() {
+    await delay(SUCCESS_DELAY_MS);
+    setStatus('success');
+    try {
+      successTone.current?.();
+    } catch {
+      // Audio is decorative; never fail auth over audio context issues.
+    }
+    await delay(SUCCESS_DISPLAY_MS);
+    navigate('/', { replace: true });
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     if (status === 'loading' || status === 'success') return;
@@ -284,26 +313,34 @@ export default function AuthPage({ mode }) {
     successTone.current = createSuccessTone();
 
     try {
-      const authentication = isSignup
-        ? register({
+      const result = isSignup
+        ? await register({
             username: values.username,
             email: values.email,
             password: values.password,
           })
-        : login({
+        : await login({
             identifier: values.identifier,
             password: values.password,
           });
-      await authentication;
-      await delay(SUCCESS_DELAY_MS);
-      setStatus('success');
-      try {
-        successTone.current?.();
-      } catch {
-        // Audio is decorative; never fail auth over audio context issues.
+
+      if (isSignup && result?.verificationRequired) {
+        try {
+          successTone.current?.close?.();
+        } catch {
+          // Ignore audio cleanup errors
+        }
+        setSignupVerify({
+          email: result.email || values.email.trim().toLowerCase(),
+          maskedEmail: result.maskedEmail || values.email.trim(),
+        });
+        setSignupCode('');
+        setResendCooldown(30);
+        setStatus('idle');
+        return;
       }
-      await delay(SUCCESS_DISPLAY_MS);
-      navigate('/', { replace: true });
+
+      await finishSuccess();
     } catch (error) {
       try {
         successTone.current?.close?.();
@@ -322,6 +359,52 @@ export default function AuthPage({ mode }) {
     }
   }
 
+  async function handleVerifySignupCode(event) {
+    event.preventDefault();
+    if (status === 'loading' || status === 'success' || !signupVerify) return;
+
+    const digits = signupCode.replace(/\D/g, '');
+    if (digits.length !== 6) {
+      setErrorMessage('Enter the 6-digit verification code sent to your email.');
+      return;
+    }
+
+    setErrorMessage('');
+    setStatus('loading');
+    successTone.current = createSuccessTone();
+
+    try {
+      await verifyRegister({ email: signupVerify.email, code: digits });
+      await finishSuccess();
+    } catch (error) {
+      try {
+        successTone.current?.close?.();
+      } catch {
+        // Ignore audio cleanup errors
+      }
+      setErrorMessage(error?.message || 'Invalid or expired verification code.');
+      setStatus('idle');
+    }
+  }
+
+  async function handleResendSignupCode() {
+    if (status === 'loading' || resendCooldown > 0) return;
+    setErrorMessage('');
+    setStatus('loading');
+    try {
+      await register({
+        username: values.username,
+        email: values.email,
+        password: values.password,
+      });
+      setResendCooldown(30);
+    } catch (error) {
+      setErrorMessage(error?.message || 'Could not resend verification code.');
+    } finally {
+      setStatus('idle');
+    }
+  }
+
   return (
     <main className="auth-page honeycomb-subtle" ref={pageRef}>
       <section className="auth-card" ref={cardRef} aria-labelledby="auth-title">
@@ -333,15 +416,101 @@ export default function AuthPage({ mode }) {
         </Link>
 
         <div className="auth-heading">
-          <h1 id="auth-title">{isSignup ? 'Join HivePost' : 'Sign in to HivePost'}</h1>
+          <h1 id="auth-title">
+            {signupVerify
+              ? 'Verify your email'
+              : isSignup
+                ? 'Join HivePost'
+                : 'Sign in to HivePost'}
+          </h1>
           <p>
-            {isSignup
-              ? 'Claim your handle, join your favorite hives, and share ideas.'
-              : 'Your hives, saved threads, and conversations are waiting.'}
+            {signupVerify
+              ? `Enter the 6-digit code we sent to ${signupVerify.maskedEmail}.`
+              : isSignup
+                ? 'Claim your handle, join your favorite hives, and share ideas.'
+                : 'Your hives, saved threads, and conversations are waiting.'}
           </p>
         </div>
 
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
+        {signupVerify ? (
+          <form className="auth-form" onSubmit={handleVerifySignupCode} noValidate>
+            <div className="auth-field-wrap">
+              <label className="auth-label" htmlFor="auth-signup-code">
+                <span className="sr-only">6-digit verification code</span>
+              </label>
+              <div className="auth-input-shell">
+                <input
+                  id="auth-signup-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  autoFocus
+                  placeholder="000000"
+                  value={signupCode}
+                  onChange={(e) => {
+                    setSignupCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setErrorMessage('');
+                  }}
+                  className="auth-input text-center font-mono text-xl font-bold tracking-[0.45em]"
+                />
+              </div>
+            </div>
+
+            {errorMessage && (
+              <p className="auth-error-banner" role="alert">
+                {errorMessage}
+              </p>
+            )}
+
+            <button
+              className={`auth-submit${status === 'success' ? ' auth-submit-success' : ''}`}
+              disabled={status === 'loading' || status === 'success' || signupCode.length !== 6}
+              type="submit"
+              aria-live="polite"
+              aria-busy={status === 'loading'}
+            >
+              {status === 'loading' ? (
+                <>
+                  <span className="auth-spinner" aria-hidden="true" />
+                  <span>Verifying code</span>
+                </>
+              ) : status === 'success' ? (
+                <>
+                  <span className="auth-checkmark">
+                    <SuccessMark />
+                  </span>
+                  <span>Welcome to the hive</span>
+                </>
+              ) : (
+                'Verify & Create Account'
+              )}
+            </button>
+
+            <div className="auth-form-options" style={{ justifyContent: 'space-between' }}>
+              <button
+                type="button"
+                className="auth-text-button"
+                onClick={() => {
+                  setSignupVerify(null);
+                  setSignupCode('');
+                  setErrorMessage('');
+                }}
+              >
+                Edit details
+              </button>
+              <button
+                type="button"
+                className="auth-text-button"
+                disabled={status === 'loading' || resendCooldown > 0}
+                onClick={handleResendSignupCode}
+              >
+                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form className="auth-form" onSubmit={handleSubmit} noValidate>
           {isSignup ? (
             <>
               <AuthField
@@ -418,14 +587,9 @@ export default function AuthPage({ mode }) {
 
           {!isSignup && (
             <div className="auth-form-options">
-              <button
-                className="auth-text-button"
-                disabled
-                title="Password recovery is coming soon"
-                type="button"
-              >
-                Forgot password? <span className="auth-coming-soon">(soon)</span>
-              </button>
+              <Link className="auth-text-button" to="/forgot-password">
+                Forgot password?
+              </Link>
             </div>
           )}
 
@@ -461,6 +625,7 @@ export default function AuthPage({ mode }) {
             )}
           </button>
         </form>
+        )}
 
         <p className="auth-switch">
           {isSignup ? 'Already in the hive?' : 'New to HivePost?'}{' '}

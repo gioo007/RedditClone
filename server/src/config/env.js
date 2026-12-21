@@ -47,4 +47,11 @@ export const env = {
   // Optional. Set when more than one backend runs (Docker server-1/server-2) so chat
   // events reach users connected to the other server. Empty = single server, in memory.
   redisUrl: process.env.REDIS_URL || '',
+  smtpHost: process.env.SMTP_HOST || '',
+  smtpPort: Number(process.env.SMTP_PORT) || 587,
+  smtpSecure: String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
+  smtpUser: process.env.SMTP_USER || '',
+  smtpPass: process.env.SMTP_PASS || '',
+  mailFrom:
+    process.env.MAIL_FROM || process.env.SMTP_USER || 'HivePost <no-reply@hivepost.local>',
 };
