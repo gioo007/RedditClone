@@ -97,13 +97,26 @@ async function useRedisAdapter(server, redisUrl) {
       c.status === 'ready' ? null : new Promise((resolve) => c.once('ready', resolve))
     )
   );
+  let timeoutId;
   const timeout = new Promise((_, reject) => {
-    setTimeout(
+    timeoutId = setTimeout(
       () => reject(new Error('Redis not reachable for the Socket.IO adapter')),
       REDIS_READY_TIMEOUT_MS
-    ).unref();
+    );
+    timeoutId.unref();
   });
-  await Promise.race([ready, timeout]);
+  try {
+    await Promise.race([ready, timeout]);
+  } catch (err) {
+    redisClients = [];
+    await Promise.all([
+      pubClient.quit().catch(() => pubClient.disconnect()),
+      subClient.quit().catch(() => subClient.disconnect()),
+    ]);
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
   server.adapter(
     createAdapter(pubClient, subClient, { requestsTimeout: ADAPTER_REQUESTS_TIMEOUT_MS })
   );
@@ -115,11 +128,11 @@ export async function initSocket(httpServer, { redisUrl = env.redisUrl } = {}) {
     cors: { origin: env.clientOrigins, credentials: true },
   });
   io.use(authenticate);
+  if (redisUrl) await useRedisAdapter(io, redisUrl);
   io.on('connection', (socket) => {
     socket.join(userRoom(socket.data.userId));
     handleTyping(socket);
   });
-  if (redisUrl) await useRedisAdapter(io, redisUrl);
   return io;
 }
 

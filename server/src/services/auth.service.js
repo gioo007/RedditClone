@@ -244,45 +244,18 @@ export async function verifyRegistrationCode(email, submittedCode) {
   return { payload: authPayload(user), refreshToken, refreshExpiresAt: expiresAt };
 }
 
-export async function registerAccount(input) {
-  const username = input.username.trim().toLowerCase();
-  const email = input.email.trim().toLowerCase();
-  if (await User.exists({ username })) {
-    throw ApiError.conflict('username taken', [{ field: 'username', message: 'username taken' }]);
-  }
-  if (await User.exists({ email })) {
-    throw ApiError.conflict('email already registered', [
-      { field: 'email', message: 'email already registered' },
-    ]);
-  }
+let dummyPasswordHashPromise = null;
 
-  const password = await validateNewPassword(input.password, { username, email });
-  const passwordHash = await argon2.hash(password, {
-    type: argon2.argon2id,
-    memoryCost: 19_456,
-    timeCost: 2,
-    parallelism: 1,
-  });
-
-  let user;
-  try {
-    user = await User.create({
-      username,
-      email,
-      passwordHash,
-      displayName: input.displayName?.trim() || '',
+function getDummyPasswordHash() {
+  if (!dummyPasswordHashPromise) {
+    dummyPasswordHashPromise = argon2.hash('hivepost-timing-dummy-password-value', {
+      type: argon2.argon2id,
+      memoryCost: 19_456,
+      timeCost: 2,
+      parallelism: 1,
     });
-  } catch (err) {
-    const conflict = duplicateAccountError(err);
-    if (conflict) throw conflict;
-    throw err;
   }
-
-  const expiresAt = new Date(Date.now() + REFRESH_LIFETIME_MS);
-  const familyId = randomUUID();
-  const refreshToken = await createRefreshToken(user._id, familyId, expiresAt);
-  auditSuccess('auth.register.success', user._id);
-  return { payload: authPayload(user), refreshToken, refreshExpiresAt: expiresAt };
+  return dummyPasswordHashPromise;
 }
 
 export async function loginAccount(identifier, submittedPassword) {
@@ -292,11 +265,12 @@ export async function loginAccount(identifier, submittedPassword) {
     $or: [{ email: normalizedIdentifier }, { username: normalizedIdentifier }],
   }).select('+passwordHash');
 
-  const passwordMatches =
+  const hasPassword = Boolean(
     user && typeof user.passwordHash === 'string' && user.passwordHash.length > 0
-      ? await argon2.verify(user.passwordHash, normalizedPassword).catch(() => false)
-      : false;
-  if (!user || !passwordMatches) {
+  );
+  const hashToVerify = hasPassword ? user.passwordHash : await getDummyPasswordHash();
+  const passwordMatches = await argon2.verify(hashToVerify, normalizedPassword).catch(() => false);
+  if (!user || !hasPassword || !passwordMatches) {
     throw ApiError.unauthorized(AUTH_FAILURE);
   }
 

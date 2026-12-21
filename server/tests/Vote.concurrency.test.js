@@ -424,10 +424,7 @@ describe('Voting System - Transaction Rollback', () => {
     });
 
     try {
-      await assert.rejects(
-        () => castPostVote(userId, postId, 1),
-        /Simulated karma update failure/
-      );
+      await assert.rejects(() => castPostVote(userId, postId, 1), /Simulated karma update failure/);
 
       assert.ok(karmaMock.mock.callCount() > 0);
       assert.equal(await Vote.countDocuments({ user: userId, targetId: postId }), 0);
@@ -445,7 +442,7 @@ describe('Voting System - Transaction Rollback', () => {
     const postId = await makePost();
     const userId = newId();
 
-    const updateMock = t.mock.method(Post, 'findByIdAndUpdate', () => {
+    const updateMock = t.mock.method(Post, 'findOneAndUpdate', () => {
       throw new Error('Simulated database update failure');
     });
 

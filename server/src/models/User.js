@@ -48,11 +48,13 @@ const userSchema = new mongoose.Schema(
     avatarUrl: {
       type: String,
       trim: true,
+      maxlength: [500, 'Avatar URL cannot exceed 500 characters'],
       default: '',
     },
     bannerUrl: {
       type: String,
       trim: true,
+      maxlength: [500, 'Banner URL cannot exceed 500 characters'],
       default: '',
     },
     karma: {

@@ -55,7 +55,7 @@ const SETTINGS_TABS = [
 export default function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { logout, applySession } = useAuth();
+  const { logout, applySession, isLoading: authLoading } = useAuth();
   const { activeUser, isAuthenticated, updateCurrentProfile, updateNotificationPref, pushToast } =
     useHive();
   const { prefs, updatePrefs, updateSoundPref, updatePrivacyPref, resetPrefs } = usePreferences();
@@ -66,12 +66,25 @@ export default function SettingsPage() {
     ...activeUser?.notificationPrefs,
   };
 
-  const initialTab = SETTINGS_TABS.some((t) => t.id === searchParams.get('tab'))
-    ? searchParams.get('tab')
-    : isAuthenticated
-      ? 'profile'
-      : 'appearance';
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const tabParam = searchParams.get('tab');
+  const validTabParam = SETTINGS_TABS.some((t) => t.id === tabParam) ? tabParam : null;
+  const [activeTab, setActiveTab] = useState(
+    validTabParam || (isAuthenticated ? 'profile' : 'appearance')
+  );
+  const [hasPickedTab, setHasPickedTab] = useState(Boolean(validTabParam));
+
+  useEffect(() => {
+    if (validTabParam) {
+      setActiveTab(validTabParam);
+      setHasPickedTab(true);
+    }
+  }, [validTabParam]);
+
+  useEffect(() => {
+    if (!authLoading && !validTabParam && !hasPickedTab) {
+      setActiveTab(isAuthenticated ? 'profile' : 'appearance');
+    }
+  }, [authLoading, isAuthenticated, validTabParam, hasPickedTab]);
 
   // Profile form
   const [displayName, setDisplayName] = useState(activeUser?.displayName || '');
@@ -105,6 +118,12 @@ export default function SettingsPage() {
     setConfirmNewPassword('');
     setPwError('');
   }
+
+  useEffect(() => {
+    resetPasswordFlow();
+    setPwMaskedEmail('');
+    setPwCooldown(0);
+  }, [activeUser?._id]);
 
   async function handleSendPasswordCode() {
     setPwBusy(true);
@@ -181,6 +200,7 @@ export default function SettingsPage() {
   }, [activeUser?.displayName, activeUser?.bio, activeUser?.avatarUrl, activeUser?.bannerUrl]);
 
   function selectTab(tabId) {
+    setHasPickedTab(true);
     setActiveTab(tabId);
     setSearchParams({ tab: tabId });
   }
@@ -768,7 +788,12 @@ export default function SettingsPage() {
                     checked={prefs.sounds.notifications}
                     onChange={(v) => {
                       updateSoundPref('notifications', v);
-                      if (v) soundPlayer.play('notification');
+                      if (v) {
+                        soundPlayer.unlock();
+                        if (!soundPlayer.play('notification')) {
+                          window.setTimeout(() => soundPlayer.play('notification'), 50);
+                        }
+                      }
                     }}
                   />
                   <ToggleRow
@@ -778,7 +803,12 @@ export default function SettingsPage() {
                     checked={prefs.sounds.chat}
                     onChange={(v) => {
                       updateSoundPref('chat', v);
-                      if (v) soundPlayer.play('chat');
+                      if (v) {
+                        soundPlayer.unlock();
+                        if (!soundPlayer.play('chat')) {
+                          window.setTimeout(() => soundPlayer.play('chat'), 50);
+                        }
+                      }
                     }}
                   />
                 </div>

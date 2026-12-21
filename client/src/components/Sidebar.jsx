@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useHive } from '../context/HiveContext.jsx';
 import { usePreferences } from '../context/PreferencesContext.jsx';
 import HexAvatar from './HexAvatar.jsx';
@@ -38,6 +38,8 @@ function SidebarLink({ to, icon, label, end = false, onClick }) {
 }
 
 export default function Sidebar({ mobileOpen, onCloseMobile, onOpenFeedback }) {
+  const { pathname } = useLocation();
+  const prevPathnameRef = useRef(pathname);
   const { communities, activeUser, isAuthenticated } = useHive();
   const { prefs, toggleTheme } = usePreferences();
   const joinedHives = isAuthenticated ? communities.filter((c) => c.isMember) : [];
@@ -46,10 +48,22 @@ export default function Sidebar({ mobileOpen, onCloseMobile, onOpenFeedback }) {
     if (!mobileOpen) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') onCloseMobile?.();
+    };
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [mobileOpen]);
+  }, [mobileOpen, onCloseMobile]);
+
+  useEffect(() => {
+    if (prevPathnameRef.current !== pathname) {
+      prevPathnameRef.current = pathname;
+      if (mobileOpen) onCloseMobile?.();
+    }
+  }, [pathname, mobileOpen, onCloseMobile]);
 
   const navContent = (
     <nav aria-label="Primary navigation" className="flex h-full flex-col gap-5 px-3 py-4">

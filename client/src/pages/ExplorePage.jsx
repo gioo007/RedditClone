@@ -4,6 +4,7 @@ import { socialService } from '../api/socialService.js';
 import HexAvatar from '../components/HexAvatar.jsx';
 import { AlertCircleIcon, PlusIcon, SearchIcon } from '../components/Icons.jsx';
 import InfiniteScrollFooter from '../components/InfiniteScrollFooter.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 import { useCursorPagination } from '../hooks/useCursorPagination.js';
 import { formatCompact } from '../utils/formatters.js';
@@ -11,12 +12,19 @@ import { formatCompact } from '../utils/formatters.js';
 export default function ExplorePage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { isLoading: authLoading } = useAuth();
   const { isAuthenticated, toggleJoinCommunity, createCommunity, subscribeCommunityEvents } =
     useHive();
 
   const [filter, setFilter] = useState('');
   const [category, setCategory] = useState('All');
   const [showCreate, setShowCreate] = useState(searchParams.get('create') === '1');
+
+  useEffect(() => {
+    if (searchParams.get('create') === '1') {
+      setShowCreate(true);
+    }
+  }, [searchParams]);
 
   const [newName, setNewName] = useState('');
   const [newTitle, setNewTitle] = useState('');
@@ -48,7 +56,7 @@ export default function ExplorePage() {
   } = useCursorPagination({
     fetcher: communitiesFetcher,
     deps: [isAuthenticated],
-    enabled: true,
+    enabled: !authLoading,
     limit: 20,
   });
 
@@ -118,7 +126,7 @@ export default function ExplorePage() {
       setShowCreate(false);
       navigate(`/h/${created.name}`);
     } catch (err) {
-      setCreateError(err.message || 'Could not create hive.');
+      setCreateError(err?.details?.[0]?.message || err?.message || 'Could not create hive.');
     } finally {
       setCreating(false);
     }
@@ -311,7 +319,7 @@ export default function ExplorePage() {
       </div>
 
       {/* Hives Grid */}
-      {loading ? (
+      {loading || authLoading ? (
         <div className="grid animate-pulse grid-cols-1 gap-4 md:grid-cols-2">
           <div className="h-40 rounded-2xl bg-hive-surface" />
           <div className="h-40 rounded-2xl bg-hive-surface" />

@@ -8,13 +8,12 @@ import {
 // TODO(voting): getUserVotesMap is still the voting owner's in-memory stand-in
 import { getUserVotesMap } from './vote.service.js';
 
-
-// TODO(auth): registration must reject usernames that differ only by case
-const CASE_INSENSITIVE = { locale: 'en', strength: 2 };
 const AUTHOR_FIELDS = 'username displayName avatarUrl';
 
 async function findUser(username) {
-  const user = await User.findOne({ username }).collation(CASE_INSENSITIVE).select('-email -notificationPrefs').lean();
+  const user = await User.findOne({ username: username.trim().toLowerCase() })
+    .select('-email -notificationPrefs')
+    .lean();
   if (!user) throw ApiError.notFound('User not found');
   return user;
 }
@@ -101,7 +100,6 @@ export async function listUserComments(username, query, viewerId) {
       { path: 'post', select: 'title community', populate: { path: 'community', select: 'name' } },
     ],
   });
-
 
   const shaped = items.map(({ post, ...comment }) => ({
     ...comment,

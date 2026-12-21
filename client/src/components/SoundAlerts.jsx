@@ -26,7 +26,7 @@ export default function SoundAlerts() {
   const { unread } = useChat();
   const { prefs } = usePreferences();
   const meId = user?._id ? String(user._id) : '';
-  const requestsRef = useRef(unread.requests);
+  const requestsRef = useRef(null);
 
   useEffect(() => {
     const unlock = () => soundPlayer.unlock();
@@ -39,8 +39,14 @@ export default function SoundAlerts() {
   }, []);
 
   useEffect(() => {
-    requestsRef.current = unread.requests;
-  }, [unread.requests]);
+    if (!meId) {
+      requestsRef.current = null;
+      return;
+    }
+    if (unread.requests > 0 || requestsRef.current !== null) {
+      requestsRef.current = unread.requests;
+    }
+  }, [meId, unread.requests]);
 
   function alertOnce(kind, eventId) {
     setTimeout(() => {
@@ -67,9 +73,11 @@ export default function SoundAlerts() {
 
   useChatEvent('chat:unread', (payload) => {
     if (!payload) return;
-    const isNew = payload.requests > requestsRef.current;
+    const prev = requestsRef.current;
     requestsRef.current = payload.requests;
-    if (isNew && prefs.sounds.chat) alertOnce('chat', `${meId}:request:${payload.requests}`);
+    if (prev !== null && payload.requests > prev && prefs.sounds.chat) {
+      alertOnce('chat', `${meId}:request:${payload.requests}`);
+    }
   });
 
   return null;

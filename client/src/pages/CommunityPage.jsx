@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { socialService } from '../api/socialService.js';
 import EditCommunityModal from '../components/EditCommunityModal.jsx';
@@ -35,25 +35,36 @@ export default function CommunityPage() {
   const [hiveError, setHiveError] = useState(null);
   const [sort, setSort] = useState('new');
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const communityRequestIdRef = useRef(0);
 
   const loadCommunity = useCallback(async () => {
+    const requestId = ++communityRequestIdRef.current;
     if (!communityName) return;
     setHiveLoading(true);
     setHiveError(null);
     try {
       const res = await socialService.getCommunity(communityName);
-      setHive(res?.data || null);
+      if (communityRequestIdRef.current === requestId) {
+        setHive(res?.data || null);
+      }
     } catch (err) {
-      setHive(null);
-      setHiveError(err);
+      if (communityRequestIdRef.current === requestId) {
+        setHive(null);
+        setHiveError(err);
+      }
     } finally {
-      setHiveLoading(false);
+      if (communityRequestIdRef.current === requestId) {
+        setHiveLoading(false);
+      }
     }
   }, [communityName]);
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading) return undefined;
     loadCommunity();
+    return () => {
+      communityRequestIdRef.current += 1;
+    };
   }, [loadCommunity, authLoading, isAuthenticated]);
 
   useEffect(() => {
@@ -178,7 +189,11 @@ export default function CommunityPage() {
       <section className="overflow-hidden rounded-2xl border border-hive-border bg-hive-surface shadow-hive">
         <div
           className="honeycomb-bg h-28 bg-gradient-to-r from-[#F59E0B]/35 via-[#FFC933]/30 to-[#E07A00]/25 bg-cover bg-center sm:h-36"
-          style={hive.bannerUrl ? { backgroundImage: `url(${hive.bannerUrl})` } : undefined}
+          style={
+            hive.bannerUrl
+              ? { backgroundImage: `url("${encodeURI(hive.bannerUrl).replace(/"/g, '%22')}")` }
+              : undefined
+          }
         />
         <div className="flex flex-col gap-3 px-4 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-4 sm:px-5 sm:pb-5">
           <div className="-mt-7 flex min-w-0 items-end gap-3 sm:-mt-8 sm:gap-4">

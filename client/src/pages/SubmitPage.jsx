@@ -3,11 +3,13 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import HexAvatar from '../components/HexAvatar.jsx';
 import { FileTextIcon, ImageIcon, LinkIcon } from '../components/Icons.jsx';
 import { MarkdownHint } from '../components/Markdown.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useHive } from '../context/HiveContext.jsx';
 
 export default function SubmitPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { isLoading: authLoading } = useAuth();
   const { communities, createPost, isAuthenticated } = useHive();
 
   const paramHive = searchParams.get('hive') || '';
@@ -29,6 +31,18 @@ export default function SubmitPage() {
       setHiveName(paramHive || communities[0].name);
     }
   }, [hiveName, communities, paramHive]);
+
+  if (authLoading) {
+    return (
+      <main className="mx-auto max-w-3xl">
+        <div className="animate-pulse rounded-2xl border border-hive-border bg-hive-surface p-6">
+          <div className="h-6 w-48 rounded bg-hive-recessed" />
+          <div className="mt-4 h-10 w-full rounded bg-hive-recessed" />
+          <div className="mt-4 h-36 w-full rounded bg-hive-recessed" />
+        </div>
+      </main>
+    );
+  }
 
   if (!isAuthenticated) {
     return (
@@ -89,7 +103,9 @@ export default function SubmitPage() {
       });
       navigate(`/post/${created._id}`);
     } catch (err) {
-      setError(err.message || 'Could not publish your post right now.');
+      setError(
+        err?.details?.[0]?.message || err?.message || 'Could not publish your post right now.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -124,15 +140,17 @@ export default function SubmitPage() {
               onChange={(e) => setHiveName(e.target.value)}
               className="h-10 flex-1 rounded-xl border border-hive-border bg-hive-elevated px-3 text-sm font-semibold text-hive-ink focus:border-hive-honey focus:outline-none sm:max-w-xs"
             >
-              {communities.length === 0 ? (
-                <option value="">No communities available</option>
-              ) : (
-                communities.map((c) => (
-                  <option key={c._id} value={c.name}>
-                    h/{c.name} — {c.title}
-                  </option>
-                ))
-              )}
+              {hiveName &&
+                !communities.some((c) => c.name.toLowerCase() === hiveName.toLowerCase()) && (
+                  <option value={hiveName}>h/{hiveName}</option>
+                )}
+              {communities.length === 0
+                ? !hiveName && <option value="">No communities available</option>
+                : communities.map((c) => (
+                    <option key={c._id} value={c.name}>
+                      h/{c.name} — {c.title}
+                    </option>
+                  ))}
             </select>
           </div>
         </div>
@@ -209,9 +227,13 @@ export default function SubmitPage() {
               placeholder="https://images.unsplash.com/..."
               className="mt-1.5 h-11 w-full rounded-xl border border-hive-border bg-hive-elevated px-3.5 text-sm text-hive-ink placeholder:text-hive-muted focus:border-hive-honey focus:outline-none"
             />
-            {imageUrl.trim() && (
+            {/^https?:\/\//i.test(imageUrl.trim()) && (
               <div className="mt-3 overflow-hidden rounded-xl border border-hive-border bg-hive-recessed/50">
-                <img src={imageUrl} alt="Post preview" className="max-h-64 w-full object-contain" />
+                <img
+                  src={imageUrl.trim()}
+                  alt="Post preview"
+                  className="max-h-64 w-full object-contain"
+                />
               </div>
             )}
           </div>

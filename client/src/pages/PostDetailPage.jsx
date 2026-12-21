@@ -915,12 +915,14 @@ export default function PostDetailPage() {
           <div className="inline-flex items-center gap-1 rounded-full border border-hive-border bg-hive-recessed/70 p-1">
             <button
               type="button"
-              onClick={() =>
-                votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)
-              }
+              disabled={!isActivePost}
+              onClick={() => {
+                if (!isActivePost) return;
+                votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id);
+              }}
               aria-label="Upvote post"
               aria-pressed={post.userVote === 1}
-              className={`rounded-full p-1.5 transition ${
+              className={`rounded-full p-1.5 transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 post.userVote === 1
                   ? 'bg-hive-nectar text-hive-honey'
                   : 'text-hive-muted hover:text-hive-honey'
@@ -941,12 +943,14 @@ export default function PostDetailPage() {
             </span>
             <button
               type="button"
-              onClick={() =>
-                votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id)
-              }
+              disabled={!isActivePost}
+              onClick={() => {
+                if (!isActivePost) return;
+                votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id);
+              }}
               aria-label="Downvote post"
               aria-pressed={post.userVote === -1}
-              className={`rounded-full p-1.5 transition ${
+              className={`rounded-full p-1.5 transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 post.userVote === -1
                   ? 'bg-hive-downvoteSoft text-hive-downvote'
                   : 'text-hive-muted hover:text-hive-downvote'
@@ -961,7 +965,7 @@ export default function PostDetailPage() {
             <span className="tabular-nums">{activeCommentCount} Comments</span>
           </span>
 
-          {isActivePost && (
+          {isActivePost && !post.aiSummary?.text && (
             <button
               type="button"
               onClick={handleSummarize}
@@ -975,8 +979,12 @@ export default function PostDetailPage() {
 
           <button
             type="button"
-            onClick={() => toggleSavePost(post._id)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 transition ${
+            disabled={!isActivePost}
+            onClick={() => {
+              if (!isActivePost) return;
+              toggleSavePost(post._id);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 transition disabled:cursor-not-allowed disabled:opacity-50 ${
               isSaved
                 ? 'border-hive-honey/50 bg-hive-nectar text-hive-honey'
                 : 'border-hive-border bg-hive-surface text-hive-secondary hover:bg-hive-recessed'

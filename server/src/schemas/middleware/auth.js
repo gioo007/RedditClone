@@ -27,7 +27,8 @@ async function resolveRequestUser(req) {
   return { _id: String(user._id), username: user.username };
 }
 
-export async function optionalAuth(req, _res, next) {
+export async function optionalAuth(req, res, next) {
+  res.vary('Authorization');
   try {
     req.user = await resolveRequestUser(req);
     next();

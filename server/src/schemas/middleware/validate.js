@@ -27,7 +27,7 @@ export const feedSortQuerySchema = cursorPaginationQuerySchema.extend({
 
 export const voteBodySchema = z.object({
   value: z
-    .number({ invalid_type_error: 'Vote value must be a number' })
+    .number({ error: 'Vote value must be a number' })
     .int()
     .refine((v) => v === 1 || v === -1 || v === 0, {
       message: 'Vote value must be 1 (upvote), -1 (downvote), or 0 (remove vote)',

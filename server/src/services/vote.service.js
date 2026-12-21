@@ -150,8 +150,8 @@ export async function castVote({ userId, targetType = 'Post', targetId, value })
         }
 
         // 6. Atomically update the target statistics.
-        const updatedTarget = await TargetModel.findByIdAndUpdate(
-          targetId,
+        const updatedTarget = await TargetModel.findOneAndUpdate(
+          { _id: targetId, isDeleted: { $ne: true }, isRemoved: { $ne: true } },
           {
             $inc: {
               score: deltas.score,

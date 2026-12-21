@@ -137,32 +137,29 @@ export default function ConversationView({ conversationId }) {
     }
   }, [conversationId]);
 
-  useEffect(() => {
-    let active = true;
-    const firstLoad = loadedIdRef.current !== conversationId;
-    if (firstLoad) {
-      setConversation(null);
-      setMessages([]);
-      setOlderCursor(null);
-      setError(null);
-      setLoading(true);
-      nearBottomRef.current = true;
-      hasPageRef.current = false;
-    }
+  const prevInvitedRef = useRef({ conversationId: null, invited: false });
 
-    async function load() {
-      const convRes = await api.chat.getConversation(conversationId);
-      const unanswered = isGroup(convRes.data) && convRes.data.status === 'pending';
-      if (active && !unanswered) setConversation(convRes.data);
-      const msgRes = unanswered
-        ? { data: [] }
-        : await api.chat.listMessages(conversationId, { limit: PAGE_SIZE });
-      return [convRes, msgRes, unanswered];
-    }
+  const loadConversation = useCallback(
+    async (isActive) => {
+      const firstLoad = loadedIdRef.current !== conversationId;
+      if (firstLoad) {
+        setConversation(null);
+        setMessages([]);
+        setOlderCursor(null);
+        setError(null);
+        setLoading(true);
+        nearBottomRef.current = true;
+        hasPageRef.current = false;
+      }
 
-    load()
-      .then(([convRes, msgRes, unanswered]) => {
-        if (!active) return;
+      try {
+        const convRes = await api.chat.getConversation(conversationId);
+        const unanswered = isGroup(convRes.data) && convRes.data.status === 'pending';
+        if (isActive() && !unanswered) setConversation(convRes.data);
+        const msgRes = unanswered
+          ? { data: [] }
+          : await api.chat.listMessages(conversationId, { limit: PAGE_SIZE });
+        if (!isActive()) return;
         loadedIdRef.current = conversationId;
         if (unanswered) setConversation(convRes.data);
         const page = msgRes.data || [];
@@ -181,18 +178,50 @@ export default function ConversationView({ conversationId }) {
         }
         hasPageRef.current = !unanswered;
         if (convRes.data?.unreadCount > 0) markRead();
-      })
-      .catch((err) => {
-        if (active) setError(err);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      } catch (err) {
+        if (isActive()) setError(err);
+      } finally {
+        if (isActive()) setLoading(false);
+      }
+    },
+    [conversationId, markRead]
+  );
 
+  useEffect(() => {
+    let active = true;
+    loadConversation(() => active);
     return () => {
       active = false;
     };
-  }, [conversationId, connectionEpoch, invited, markRead]);
+  }, [loadConversation, connectionEpoch]);
+
+  useEffect(() => {
+    const prev = prevInvitedRef.current;
+    prevInvitedRef.current = { conversationId, invited };
+    if (prev.conversationId === conversationId && prev.invited && !invited) {
+      let active = true;
+      api.chat
+        .listMessages(conversationId, { limit: PAGE_SIZE })
+        .then((msgRes) => {
+          if (!active) return;
+          const page = msgRes.data || [];
+          const nextCursor = msgRes.pagination?.nextCursor || null;
+          const result = mergeLatestPage(messagesRef.current, page, {
+            nextCursor,
+            olderCursor: olderCursorRef.current,
+            firstPage: !hasPageRef.current,
+          });
+          setMessages(result.messages);
+          setOlderCursor(result.olderCursor);
+          hasPageRef.current = true;
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
+    return undefined;
+  }, [conversationId, invited]);
 
   useEffect(() => {
     function flushPendingRead() {

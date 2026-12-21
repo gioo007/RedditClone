@@ -56,6 +56,7 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
       ? isModerator
       : isUserCommunityModerator(matchedCommunity, activeUser);
   const isActivePost = !post.isDeleted && !post.isRemoved;
+  const isSummaryVisible = summaryOpen && Boolean(post.aiSummary?.text);
 
   async function handleSummarize() {
     if (post.aiSummary?.text) {
@@ -98,10 +99,14 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
         >
           <button
             type="button"
-            onClick={() => votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)}
+            disabled={!isActivePost}
+            onClick={() => {
+              if (!isActivePost) return;
+              votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id);
+            }}
             aria-label="Upvote post"
             aria-pressed={post.userVote === 1}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg transition active:scale-90 ${
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition active:scale-90 disabled:cursor-not-allowed disabled:opacity-50 ${
               post.userVote === 1
                 ? 'bg-hive-nectar text-hive-honey'
                 : 'text-hive-muted hover:bg-hive-nectar/70 hover:text-hive-honey'
@@ -124,12 +129,14 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
 
           <button
             type="button"
-            onClick={() =>
-              votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id)
-            }
+            disabled={!isActivePost}
+            onClick={() => {
+              if (!isActivePost) return;
+              votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id);
+            }}
             aria-label="Downvote post"
             aria-pressed={post.userVote === -1}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg transition active:scale-90 ${
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition active:scale-90 disabled:cursor-not-allowed disabled:opacity-50 ${
               post.userVote === -1
                 ? 'bg-hive-downvoteSoft text-hive-downvote'
                 : 'text-hive-muted hover:bg-hive-downvoteSoft/70 hover:text-hive-downvote'
@@ -228,7 +235,7 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
             </p>
           )}
 
-          {summaryOpen && post.aiSummary?.text && (
+          {isSummaryVisible && (
             <div className="mt-3 rounded-xl border border-hive-amber/35 bg-hive-nectarSoft p-3 text-xs leading-relaxed text-hive-ink">
               <div className="mb-1 flex items-center gap-1.5 font-bold text-hive-honey">
                 <SparkleIcon className="h-3.5 w-3.5" />
@@ -244,12 +251,14 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
             <div className="mr-1 inline-flex items-center rounded-full border border-hive-border bg-hive-recessed/70 p-0.5 sm:hidden">
               <button
                 type="button"
-                onClick={() =>
-                  votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id)
-                }
+                disabled={!isActivePost}
+                onClick={() => {
+                  if (!isActivePost) return;
+                  votePost(post._id, 1, post.userVote || 0, post.score ?? 0, post.author?._id);
+                }}
                 aria-label="Upvote post"
                 aria-pressed={post.userVote === 1}
-                className={`flex h-7 w-7 items-center justify-center rounded-full transition active:scale-90 ${
+                className={`flex h-7 w-7 items-center justify-center rounded-full transition active:scale-90 disabled:cursor-not-allowed disabled:opacity-50 ${
                   post.userVote === 1
                     ? 'bg-hive-nectar text-hive-honey'
                     : 'text-hive-muted hover:text-hive-honey'
@@ -270,12 +279,14 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
               </span>
               <button
                 type="button"
-                onClick={() =>
-                  votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id)
-                }
+                disabled={!isActivePost}
+                onClick={() => {
+                  if (!isActivePost) return;
+                  votePost(post._id, -1, post.userVote || 0, post.score ?? 0, post.author?._id);
+                }}
                 aria-label="Downvote post"
                 aria-pressed={post.userVote === -1}
-                className={`flex h-7 w-7 items-center justify-center rounded-full transition active:scale-90 ${
+                className={`flex h-7 w-7 items-center justify-center rounded-full transition active:scale-90 disabled:cursor-not-allowed disabled:opacity-50 ${
                   post.userVote === -1
                     ? 'bg-hive-downvoteSoft text-hive-downvote'
                     : 'text-hive-muted hover:text-hive-downvote'
@@ -302,23 +313,27 @@ export default function PostCard({ post, hideCommunity = false, isModerator }) {
                 onClick={handleSummarize}
                 disabled={summarizing}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition ${
-                  summaryOpen
+                  isSummaryVisible
                     ? 'bg-hive-nectar text-hive-honey'
                     : 'hover:bg-hive-nectar/70 hover:text-hive-honey'
                 }`}
               >
                 <SparkleIcon className="h-4 w-4" />
                 <span>
-                  {summarizing ? 'Summarizing…' : summaryOpen ? 'Hide summary' : 'AI Summary'}
+                  {summarizing ? 'Summarizing…' : isSummaryVisible ? 'Hide summary' : 'AI Summary'}
                 </span>
               </button>
             )}
 
             <button
               type="button"
-              onClick={() => toggleSavePost(post._id)}
+              disabled={!isActivePost}
+              onClick={() => {
+                if (!isActivePost) return;
+                toggleSavePost(post._id);
+              }}
               aria-pressed={isSaved}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 isSaved
                   ? 'bg-hive-nectar text-hive-honey'
                   : 'hover:bg-hive-recessed hover:text-hive-ink'

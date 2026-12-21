@@ -101,16 +101,23 @@ export function HiveProvider({ children }) {
     });
   }, []);
 
+  const communitiesRequestIdRef = useRef(0);
+
   const refreshCommunities = useCallback(async () => {
+    const requestId = ++communitiesRequestIdRef.current;
     setCommunitiesLoading(true);
     setCommunitiesError(null);
     try {
       const commRes = await socialService.getCommunities({ limit: 50, sort: 'members' });
+      if (communitiesRequestIdRef.current !== requestId) return;
       setCommunities(commRes?.data || []);
     } catch (err) {
+      if (communitiesRequestIdRef.current !== requestId) return;
       setCommunitiesError(err);
     } finally {
-      setCommunitiesLoading(false);
+      if (communitiesRequestIdRef.current === requestId) {
+        setCommunitiesLoading(false);
+      }
     }
   }, []);
 
@@ -172,8 +179,10 @@ export function HiveProvider({ children }) {
           postId: targetId,
           patch: {
             score: optimisticScore,
-            upvoteCount: data?.upvoteCount,
-            downvoteCount: data?.downvoteCount,
+            ...(typeof data?.upvoteCount === 'number' ? { upvoteCount: data.upvoteCount } : {}),
+            ...(typeof data?.downvoteCount === 'number'
+              ? { downvoteCount: data.downvoteCount }
+              : {}),
             userVote: optimisticVote,
           },
         });
@@ -332,7 +341,6 @@ export function HiveProvider({ children }) {
   const summarizePost = useCallback(
     async (postId) => {
       if (!isAuthenticated) {
-        pushToast('Sign in to generate AI summaries', 'danger');
         throw new Error('Sign in to generate AI summaries');
       }
       const res = await socialService.summarizePost(postId);
@@ -350,7 +358,7 @@ export function HiveProvider({ children }) {
       });
       return summaryData;
     },
-    [isAuthenticated, emitPostEvent, pushToast]
+    [isAuthenticated, emitPostEvent]
   );
 
   const incrementPostComments = useCallback(

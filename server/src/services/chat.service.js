@@ -292,6 +292,7 @@ export async function editMessage({ userId, conversationId, messageId, body }) {
   );
   if (result.modifiedCount !== 1) throw ApiError.badRequest('A deleted message cannot be edited');
   const edited = await Message.findById(message._id).populate(messagePopulate(conversation));
+  if (!edited) throw ApiError.notFound('Message not found');
 
   const previewChanged = await Conversation.updateOne(
     {
@@ -323,42 +324,82 @@ export async function reactToMessage({ userId, conversationId, messageId, emoji 
   if (conversation.status !== 'accepted') throw notAccepted();
   if (message.deletedAt) throw ApiError.badRequest('Cannot react to a deleted message');
 
-  const actorId = String(userId);
-  const existing = (message.reactions || []).find((r) => idOf(r.user) === actorId);
-  const shouldRemove = emoji === null || (existing && existing.emoji === emoji);
+  const actorObjectId = new mongoose.Types.ObjectId(String(userId));
   const now = new Date();
-
-  let updated;
   const populate = messagePopulate(conversation);
-  if (shouldRemove) {
-    updated = await Message.findOneAndUpdate(
-      { _id: message._id, deletedAt: null },
-      { $pull: { reactions: { user: userId } } },
-      { new: true }
-    ).populate(populate);
-  } else {
-    updated = await Message.findOneAndUpdate(
-      { _id: message._id, deletedAt: null, 'reactions.user': userId },
-      { $set: { 'reactions.$.emoji': emoji, 'reactions.$.createdAt': now } },
-      { new: true }
-    ).populate(populate);
 
-    if (!updated) {
-      updated = await Message.findOneAndUpdate(
-        { _id: message._id, deletedAt: null, 'reactions.user': { $ne: userId } },
-        { $push: { reactions: { user: userId, emoji, createdAt: now } } },
-        { new: true }
-      ).populate(populate);
-    }
+  const others = {
+    $filter: {
+      input: { $ifNull: ['$reactions', []] },
+      as: 'r',
+      cond: { $ne: ['$$r.user', actorObjectId] },
+    },
+  };
 
-    if (!updated) {
-      updated = await Message.findOneAndUpdate(
-        { _id: message._id, deletedAt: null, 'reactions.user': userId },
-        { $set: { 'reactions.$.emoji': emoji, 'reactions.$.createdAt': now } },
-        { new: true }
-      ).populate(populate);
-    }
-  }
+  const pipeline =
+    emoji === null
+      ? [{ $set: { reactions: others } }]
+      : [
+          {
+            $set: {
+              reactions: {
+                $let: {
+                  vars: {
+                    current: { $ifNull: ['$reactions', []] },
+                    existing: {
+                      $filter: {
+                        input: { $ifNull: ['$reactions', []] },
+                        as: 'r',
+                        cond: { $eq: ['$$r.user', actorObjectId] },
+                      },
+                    },
+                  },
+                  in: {
+                    $cond: [
+                      { $gt: [{ $size: '$$existing' }, 0] },
+                      {
+                        $cond: [
+                          { $eq: [{ $arrayElemAt: ['$$existing.emoji', 0] }, emoji] },
+                          {
+                            $filter: {
+                              input: '$$current',
+                              as: 'r',
+                              cond: { $ne: ['$$r.user', actorObjectId] },
+                            },
+                          },
+                          {
+                            $map: {
+                              input: '$$current',
+                              as: 'r',
+                              in: {
+                                $cond: [
+                                  { $eq: ['$$r.user', actorObjectId] },
+                                  { user: actorObjectId, emoji, createdAt: now },
+                                  '$$r',
+                                ],
+                              },
+                            },
+                          },
+                        ],
+                      },
+                      {
+                        $concatArrays: [
+                          '$$current',
+                          [{ user: actorObjectId, emoji, createdAt: now }],
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        ];
+
+  const updated = await Message.findOneAndUpdate({ _id: message._id, deletedAt: null }, pipeline, {
+    new: true,
+    updatePipeline: true,
+  }).populate(populate);
 
   if (!updated) throw ApiError.badRequest('Cannot react to a deleted message');
 
@@ -386,6 +427,7 @@ export async function deleteMessage({ userId, conversationId, messageId }) {
     await ChatImage.deleteOne({ message: message._id }, { session });
   });
   const deleted = await Message.findById(message._id).populate(messagePopulate(conversation));
+  if (!deleted) throw ApiError.notFound('Message not found');
   if (result.modifiedCount !== 1) return { message: toMessageView(deleted, userId, conversation) };
 
   const previewChanged = await Conversation.updateOne(

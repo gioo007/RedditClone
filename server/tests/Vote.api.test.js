@@ -276,5 +276,63 @@ describe(
 
       assert.equal(await Vote.countDocuments({}), 0);
     });
+
+    it('Applies exact deltas for 0 -> +1, +1 -> 0, 0 -> -1, and -1 -> +1 switches', async () => {
+      const postId = await makeTarget(Post);
+      const user = await makeUser();
+
+      let result = await sendVote(`/posts/${postId}/vote`, 1, user);
+      assert.equal(result.body.data.score, 1);
+      assert.equal(result.body.data.upvoteCount, 1);
+      assert.equal(result.body.data.downvoteCount, 0);
+
+      result = await sendVote(`/posts/${postId}/vote`, 0, user);
+      assert.equal(result.body.data.score, 0);
+      assert.equal(result.body.data.upvoteCount, 0);
+      assert.equal(result.body.data.downvoteCount, 0);
+
+      result = await sendVote(`/posts/${postId}/vote`, -1, user);
+      assert.equal(result.body.data.score, -1);
+      assert.equal(result.body.data.upvoteCount, 0);
+      assert.equal(result.body.data.downvoteCount, 1);
+
+      result = await sendVote(`/posts/${postId}/vote`, 1, user);
+      assert.equal(result.body.data.score, 1);
+      assert.equal(result.body.data.upvoteCount, 1);
+      assert.equal(result.body.data.downvoteCount, 0);
+    });
+
+    it('Returns Vary: Authorization on optionalAuth endpoints', async () => {
+      const response = await fetch(`${baseUrl}/posts`);
+      assert.equal(response.status, 200);
+      const vary = response.headers.get('vary') || '';
+      assert.match(vary, /authorization/i);
+    });
+
+    it('Aborts vote commit when target is concurrently deleted before step 6', async (t) => {
+      const postId = await makeTarget(Post);
+      const user = await makeUser();
+
+      const original = Vote.findOneAndUpdate.bind(Vote);
+      const mock = t.mock.method(Vote, 'findOneAndUpdate', async (filter, update, options) => {
+        const voteDoc = await original(filter, update, options);
+        await Post.collection.updateOne(
+          { _id: postId },
+          { $set: { isDeleted: true } },
+          { session: options?.session }
+        );
+        return voteDoc;
+      });
+
+      try {
+        const result = await sendVote(`/posts/${postId}/vote`, 1, user);
+        expectError(result, 404, 'NOT_FOUND');
+        assert.equal(await Vote.countDocuments({ targetId: postId }), 0);
+        const post = await Post.collection.findOne({ _id: postId });
+        assert.equal(post.score, 0);
+      } finally {
+        mock.mock.restore();
+      }
+    });
   }
 );

@@ -15,11 +15,19 @@ const usernameParams = z.object({
   username: z.string().regex(/^[a-zA-Z0-9_]{3,30}$/, 'Invalid username'),
 });
 
-
 const imageUrl = z
   .string()
   .trim()
-  .refine((v) => v === '' || /^https?:\/\/\S+$/.test(v), 'Must be an http(s) URL');
+  .max(500, 'URL cannot exceed 500 characters')
+  .refine((v) => {
+    if (v === '') return true;
+    try {
+      const parsed = new URL(v);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'Must be an http(s) URL');
 
 const updateProfileBody = z
   .object({

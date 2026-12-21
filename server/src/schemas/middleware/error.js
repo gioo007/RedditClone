@@ -15,7 +15,7 @@ export function errorHandler(err, _req, res, _next) {
       error: {
         code: err.code,
         message: err.message,
-        ...(err.details.length > 0 ? { details: err.details } : {}),
+        ...(Array.isArray(err.details) && err.details.length > 0 ? { details: err.details } : {}),
       },
     });
   }
@@ -70,8 +70,28 @@ export function errorHandler(err, _req, res, _next) {
     });
   }
 
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid JSON payload',
+      },
+    });
+  }
+
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({
+      success: false,
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request payload too large',
+      },
+    });
+  }
+
   if (env.nodeEnv !== 'test') {
-    console.error('[error]', err?.name || 'Error', err?.code || 'UNKNOWN');
+    console.error('[error]', err?.name || 'Error', err?.code || 'UNKNOWN', err?.message || '');
   }
 
   return res.status(500).json({

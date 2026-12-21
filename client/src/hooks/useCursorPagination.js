@@ -85,6 +85,13 @@ export function useCursorPagination({ fetcher, deps = [], enabled = true, limit 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadInitial, ...deps]);
 
+  useEffect(
+    () => () => {
+      requestIdRef.current += 1;
+    },
+    []
+  );
+
   const loadMore = useCallback(async () => {
     if (!enabled || loadingMoreRef.current || !hasMoreRef.current || !cursorRef.current) {
       return;

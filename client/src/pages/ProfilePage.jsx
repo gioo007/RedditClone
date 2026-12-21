@@ -157,6 +157,18 @@ export default function ProfilePage() {
     });
   }, [subscribePostEvents, setUserPosts]);
 
+  if (authLoading && !targetUsername) {
+    return (
+      <main className="mx-auto max-w-4xl">
+        <div className="animate-pulse rounded-2xl border border-hive-border bg-hive-surface p-6">
+          <div className="h-28 rounded-xl bg-hive-recessed" />
+          <div className="mt-4 h-6 w-48 rounded bg-hive-recessed" />
+          <div className="mt-2 h-4 w-72 rounded bg-hive-recessed" />
+        </div>
+      </main>
+    );
+  }
+
   if (!targetUsername) {
     return (
       <main className="mx-auto max-w-3xl">
@@ -258,7 +270,11 @@ export default function ProfilePage() {
       <section className="overflow-hidden rounded-2xl border border-hive-border bg-hive-surface shadow-hive">
         <div
           className="honeycomb-bg h-32 bg-gradient-to-r from-[#FFC933]/40 via-[#F59E0B]/30 to-[#E07A00]/25 bg-cover bg-center sm:h-40"
-          style={profile.bannerUrl ? { backgroundImage: `url(${profile.bannerUrl})` } : undefined}
+          style={
+            profile.bannerUrl
+              ? { backgroundImage: `url("${encodeURI(profile.bannerUrl).replace(/"/g, '%22')}")` }
+              : undefined
+          }
         />
 
         <div className="px-4 pb-4 sm:px-6 sm:pb-5">
